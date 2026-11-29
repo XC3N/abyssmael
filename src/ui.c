@@ -834,7 +834,10 @@ static void input(void)
         case B_OCTDN:
         case B_OCTUP: {
             char t[4];
-            ui.oct = (uint8_t)clamp((int32_t)ui.oct + (k == B_OCTUP ? 1 : -1), 0, 6);
+            if ((btn & (1u << B_OCTUP)) && (btn & (1u << B_OCTDN)))
+                ui.oct = 3;                  /* both buttons: back to the default octave */
+            else
+                ui.oct = (uint8_t)clamp((int32_t)ui.oct + (k == B_OCTUP ? 1 : -1), 0, 6);
             ui.oct_at = plat_ms();
             int_text((int32_t)ui.oct - 3, t);
             app_say("KEYS OCTAVE", t);
@@ -927,15 +930,20 @@ static void input(void)
             lb |= 1u << B_REC;
         if (sc_dirty)
             lb |= 1u << B_SAVE;
-        {   /* OCT- and OCT+: both light when the octave changes, then the key of the side blinks the shift (once per step) */
-            uint32_t ph = plat_ms() - ui.oct_at, o = ui.oct > 3u ? ui.oct - 3u : 3u - ui.oct, bit = 1u << (ui.oct > 3u ? B_OCTUP : B_OCTDN);
-            if (ui.oct_at && ph < 700u)
-                lb |= (1u << B_OCTUP) | (1u << B_OCTDN);
-            else if (o) {
-                uint32_t cyc = (ph - 700u) % (o * 400u + 1600u);
-                if (cyc < o * 400u && cyc % 400u < 200u)
-                    lb |= bit;
+        {   /* OCT- / OCT+, as on other keyboards: both lit at the default octave; one octave off, the key of that side
+             * lit; two, it flashes twice; three, three times, a pause, and again. The LEDs' bits are the buttons' the other way round. */
+            uint32_t o = ui.oct > 3u ? ui.oct - 3u : 3u - ui.oct, lit = 0;
+            const uint32_t up = 1u << B_OCTDN, dn = 1u << B_OCTUP, side = ui.oct > 3u ? up : dn;
+            if (o == 0u) {
+                lit = up | dn;
+            } else if (o == 1u) {
+                lit = side;
+            } else {
+                uint32_t cyc = plat_ms() % (o * 240u + 800u);
+                if (cyc < o * 240u && cyc % 240u < 120u)
+                    lit = side;
             }
+            lb |= lit;
         }
         for (k = 0; k < NKEYS; k++)
             latched |= (uint32_t)ui.latched[k] << k;
