@@ -426,6 +426,7 @@ tapkey b8
 wait 40
 expect dsync 0
 expect delay_ms 452
+shot fx_free.png
 
 # the instruments EDIT 1 and 2, one picture each, then ENV and the filter
 wait 1500

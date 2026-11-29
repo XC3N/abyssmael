@@ -1116,6 +1116,10 @@ middle:
             switch (a) {                      /* the colours say what a key is: a choice, MIX */
             case S_NONE: bright = dim = C_LINE; break;
             case S_MIX: bright = C_WHITE; dim = C_GRAY; break;
+            case S_DSYNC:
+                if (arg >= 2u && !sc.gp[GP_DSYNC]) { bright = dim = C_LINE; break; }   /* FREE: the note keys do nothing to the time, greyed */
+                if (k < 8u) { bright = ACC2; dim = PAL0; } else { bright = RGB(176, 96, 200); dim = PAL8; }
+                break;
             default:                          /* the keys sit in groups of 3, 2 and 1: teal, violet, white */
                 if (k < 8u) { bright = ACC2; dim = PAL0; }
                 else { bright = RGB(176, 96, 200); dim = PAL8; }
@@ -1130,7 +1134,7 @@ middle:
             while (i > 1 && text_w(&FONT_S, l5) > 38)
                 l5[--i] = 0;
             lw = text_w(&FONT_S, l5);
-            cv_text(cx - lw / 2, 3, &FONT_S, l5, lit ? C_WHITE : a == S_MIX ? C_GRAY : k < 8u ? ACC2 : RGB(176, 96, 200));
+            cv_text(cx - lw / 2, 3, &FONT_S, l5, lit ? C_WHITE : a == S_MIX || (a == S_DSYNC && arg >= 2u && !sc.gp[GP_DSYNC]) ? C_GRAY : k < 8u ? ACC2 : RGB(176, 96, 200));
         }
         cv_blit(0, 206);
         return;
