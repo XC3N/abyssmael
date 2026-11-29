@@ -25,7 +25,7 @@ enum { I_DRONE, I_PAD, I_BELL, I_PLUCK, I_TEXTURE, NINST };
 static const char *const INST_NAME[NINST] = {"DRONE", "PAD", "BELL", "PLUCK", "TEXTURE"};
 static const char *const INST_P[NINST][8] = {
     {"DETUNE", "FIFTH", "OCTAVE", "SUB", "BREATH", "DRIVE", "DRIFT", "NOISE"},
-    {"DETUNE", "VOICES", "SHAPE", "CHORUS", "HARMONIC", "VIBRATO", "AIR", "WIDTH"},
+    {"DETUNE", "BLEND", "SHAPE", "CHORUS", "HARMONIC", "VIBRATO", "AIR", "WIDTH"},
     {"RATIO", "INDEX", "INDEX DECAY", "BEAT", "STRIKE", "PARTIAL", "SPREAD", "TONE"},
     {"DAMP", "BRIGHT", "SUSTAIN", "POSITION", "BOW", "OCTAVE", "SPREAD", "DRIFT"},
     {"COLOR", "WIDTH", "GUST", "DEPTH", "CRACKLE", "PITCHED", "MOVE", "HISS"},
