@@ -72,7 +72,8 @@ void voice_start(uint32_t t, int32_t note, float vel, int32_t gate)
             hz *= 2.0f;
         len = (uint32_t)(SR / hz);
         v->klen = (uint16_t)len;
-        v->kpos = 0;
+        v->kpos = (uint16_t)len;                       /* the write position: the noise is the last len samples */
+        ks_buf[best][len] = 0;
         pos = (uint32_t)(len * (0.05f + 0.45f * pct(sc.tp[t][TP_P3])));
         for (j = 0; j < len; j++) {
             lp += (am_rnds() - lp) * b;
@@ -176,19 +177,29 @@ static inline __attribute__((always_inline)) float voice_osc(voice_t *v, const t
     }
     case I_PLUCK: {
         int16_t *buf = ks_buf[v - vc];
-        uint32_t len = v->klen, pos = v->kpos, nx = pos + 1u == len ? 0u : pos + 1u;
-        float a = buf[pos] * (1.0f / 12000.0f), c = buf[nx] * (1.0f / 12000.0f), y;
-        float damp = 0.5f - p[0] * 0.45f, fb = 0.985f + p[2] * 0.0148f;
-        y = (a * (1.0f - damp) + c * damp) * fb;
+        /* a delay line read with a fractional delay, so the pitch is exact and follows the drift and the LFO: the loop's
+         * low-pass (DAMP: higher = more loss) delays by about damp samples, taken off the line. Below about 43 Hz the
+         * line would be too long and plays an octave up (KS_LEN). */
+        const uint32_t m = KS_LEN - 1u;
+        uint32_t w = v->kpos, i0;
+        float damp = 0.05f + p[0] * 0.45f, fb = 0.985f + p[2] * 0.0148f;
+        float d = 1.0f / inc - damp, fr, s, y;
+        while (d > (float)(KS_LEN - 2u))
+            d *= 0.5f;
+        if (d < 2.0f)
+            d = 2.0f;
+        i0 = (uint32_t)d;
+        fr = d - (float)i0;
+        s = ((float)buf[(w - i0) & m] * (1.0f - fr) + (float)buf[(w - i0 - 1u) & m] * fr) * (1.0f / 12000.0f);
+        y = (s * (1.0f - damp) + v->x1 * damp) * fb;
+        v->x1 = s;
         if (p[4] > 0.0f)                                /* the bow: noise fed into the string */
             y += am_rnds() * p[4] * 0.02f;
-        buf[pos] = (int16_t)fm_clampf(y * 12000.0f, -32000.0f, 32000.0f);
-        v->kpos = (uint16_t)nx;
-        o = a;
-        if (p[5] > 0.0f) {                             /* the octave: a second tap half the string away */
-            uint32_t h = pos + len / 2u;
-            o += p[5] * buf[h >= len ? h - len : h] * (1.0f / 12000.0f);
-        }
+        buf[w] = (int16_t)fm_clampf(y * 12000.0f, -32000.0f, 32000.0f);
+        v->kpos = (uint16_t)((w + 1u) & m);
+        o = s;
+        if (p[5] > 0.0f)                               /* the octave: a second tap half the string away */
+            o += p[5] * (float)buf[(w - (uint32_t)(d * 0.5f)) & m] * (1.0f / 12000.0f);
         o *= 1.4f;
         break;
     }
@@ -204,11 +215,11 @@ static inline __attribute__((always_inline)) float voice_osc(voice_t *v, const t
         hz = 80.0f * fm_exp2f(p[0] * 7.0f + p[6] * 2.0f * v->ph[2]);
         hz += (inc * SR - hz) * p[5];
         f = fm_clampf(6.2831853f * hz / SR, 0.0005f, 1.2f);
-        q = 0.05f + (1.0f - p[1]) * 0.9f;
+        q = 0.05f + p[1] * 0.9f;                        /* WIDTH: higher = wider */
         v->x1 += f * v->x2;                              /* a Chamberlin band-pass */
         bp = v->x2;
         v->x2 += f * (n - v->x1 - q * v->x2);
-        o = bp * (0.8f + 1.6f * (1.0f - p[1])) * (1.0f - p[3] + p[3] * v->x3 * 1.6f) + n * p[7] * 0.15f;
+        o = bp * (0.8f + 1.6f * p[1]) * (1.0f - p[3] + p[3] * v->x3 * 1.6f) + n * p[7] * 0.15f;
         if (am_rndf() < p[4] * p[4] * 0.0015f)
             o += am_rnds() * 1.5f;
         break;
@@ -409,9 +420,11 @@ void engines_block(uint32_t n)
             v->x1 = fm_expf(-6.9f / ((0.05f + 3.0f * (1.0f - b->p[2])) * SR));
             v->x2 = 1.0f;
         }
-        v->x3 += (0.05f + 0.15f * b->p[3]) * (float)n / SR;   /* the breath and chorus LFO */
-        if (v->x3 >= 1.0f)
-            v->x3 -= 1.0f;
+        if (v->inst == I_DRONE || v->inst == I_PAD) {   /* the breath (a fixed 0.11 Hz) and the chorus LFO (CHORUS: 0.05..0.2 Hz); */
+            v->x3 += (v->inst == I_DRONE ? 0.11f : 0.05f + 0.15f * b->p[3]) * (float)n / SR;   /* the texture's x3 is its gust */
+            if (v->x3 >= 1.0f)
+                v->x3 -= 1.0f;
+        }
         v->x2 += (v->inst == I_PAD) ? 5.0f * (float)n / SR : 0.0f;
         if (v->inst == I_PAD && v->x2 >= 1.0f)
             v->x2 -= 1.0f;
