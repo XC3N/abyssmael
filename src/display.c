@@ -803,7 +803,7 @@ static void sp_strip(int32_t y0, int32_t h)
         }
     }
     {   /* the name */
-        int32_t tx = (240 - (int32_t)SPL_TW) / 2, ty = 184;
+        int32_t tx = (240 - (int32_t)SPL_TW) / 2, ty = 192;
         for (y = 0; y < (int32_t)SPL_TH; y++) {
             int32_t cy = ty + y - y0;
             if (cy < 0 || cy >= h)
@@ -819,12 +819,6 @@ static void sp_strip(int32_t y0, int32_t h)
                 cv_px[(uint32_t)cy * cv_w + (uint32_t)(tx + x)] = swap16((uint16_t)(r << 11 | g << 5 | b));
             }
         }
-    }
-    {   /* the version, small, under the name */
-        int32_t ty = 232 - y0;
-        int32_t tw = text_w(&FONT_XS, APP_TAGLINE);
-        if (ty > -12 && ty < h)
-            cv_text((240 - tw) / 2, ty - 10, &FONT_XS, APP_TAGLINE, C_DIM);
     }
     cv_blit(0, (uint32_t)y0);
 }
@@ -1121,7 +1115,7 @@ middle:
             int_text((int32_t)ui.cpu_avg, c);
             text_cat(t, c);
             cv_text(8, 141, &FONT_S, t, C_GRAY);
-            cv_text(232 - text_w(&FONT_XS, "FONT H74 BY HYDRO74"), 146, &FONT_XS, "FONT H74 BY HYDRO74", C_DIM);
+            cv_text(232 - text_w(&FONT_XS, "TITLE FONT BY HYDRO74"), 146, &FONT_XS, "TITLE FONT BY HYDRO74", C_DIM);
             tag_drawn = APP_TAGLINE[0] == 'v';
         }
     } else if (pg == PG_FX && sub == 1u) {
