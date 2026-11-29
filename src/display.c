@@ -675,6 +675,11 @@ static void bell_draw(uint32_t pg, uint32_t sub)
                 nm += 7;
             knob_label(xx, nm);
         }
+        if (k == 2u && ref == TP_P2 && page_ref(pg, sub, 1) == TP_P1 && sc.tp[cur_trk][TP_INST] == I_BELL) {   /* the bell's DEPTH - DECAY: a small line, they are linked */
+            int32_t x0 = 90 + text_w(&FONT_XS, ref_name(TP_P1)) / 2 + 5, x1 = 150 - text_w(&FONT_XS, ref_name(TP_P2)) / 2 - 5;
+            if (x1 > x0)
+                cv_rect(x0, 109, x1 - x0, 1, ACC2);
+        }
         ref_text(ref, t);
         big_value(xx, t);
     }
