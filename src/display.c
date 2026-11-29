@@ -101,14 +101,7 @@ static void big_value(int32_t cx, const char *t)   /* centred on cx, the biggest
     else
         cv_text(cx - text_w(&FONT_L, t) / 2, 120, &FONT_L, t, C_WHITE);
 }
-/* the knobs' stripe: four equal segments of 60 px under the picture, a hairline above and between them */
-static void knob_stripe(void)
-{
-    int32_t i;
-    cv_rect(0, 100, 240, 1, C_LINE);
-    for (i = 1; i < 4; i++)
-        cv_rect(i * 60, 104, 1, 46, C_LINE);
-}
+static void knob_stripe(void) {}   /* the segments are only a layout: four equal 60 px, nothing drawn */
 static void d3_init(void)
 {
     uint32_t r = 0, i;
@@ -615,13 +608,13 @@ static void knob_label(int32_t xx, const char *nm)
 {
     char t[24];
     uint32_t i = 0, j;
-    static const char *const LONG[][2] = {{"AMOUNT", "AMT"}, {"TRACK", "TRK"}, {"FEEDBACK", "FDBK"}, {"RESONANCE", "RES"}, {"DECAY", "DEC"}};
+    static const char *const LONG[][2] = {{"AMOUNT", "AMT"}, {"TRACK", "TRK"}, {"FEEDBACK", "FDBK"}, {"RESONANCE", "RES"}, {"DECAY", "DEC"}, {"REVERB", "VERB"}, {"SEND", "SND"}};
     if (nm[0] == 'D' && nm[1] == 'E' && nm[2] == 'L' && nm[5] == ' ' && nm[6])   /* "DELAY MIX": the page says DELAY */
         nm += 6;
     for (; nm[i] && i < 22u; i++)
         t[i] = nm[i];
     t[i] = 0;
-    for (j = 0; text_w(&FONT_XS, t) > 56 && j < 5u; j++) {
+    for (j = 0; text_w(&FONT_XS, t) > 52 && j < 7u; j++) {
         uint32_t n = 0, m = 0, k;
         while (LONG[j][0][n]) n++;
         for (k = 0; t[k]; k++) {
@@ -820,12 +813,9 @@ middle:
         }
         for (k = 0; k < 4u; k++) {
             uint32_t ref = PG_REF[PG_MIX][0][k];
-            int32_t x = 4 + (int32_t)k * 59;
-            cv_text(x, 102, &FONT_T, ref_name(ref), C_GRAY);
+            knob_label(30 + (int32_t)k * 60, ref_name(ref));
             ref_text(ref, t);
-            cv_text(x, 116, &FONT_S, t, C_HI);
-            cv_rect(x, 136, 54, 3, C_DIM);
-            cv_rect(x, 136, (int32_t)(ref_frac(ref) * 54u / 200u), 3, TCOL[cur_trk]);
+            big_value(30 + (int32_t)k * 60, t);
         }
     } else if (pg == PG_SEQ && sub == 2u && sc.tp[cur_trk][TP_SMODE] == 1u) {
         /* EUCL as a ring: the steps round a circle, hits filled, the playhead a spoke; the hits and rotation in play */
@@ -978,12 +968,9 @@ middle:
         }
         for (k = 0; k < 4u; k++) {
             uint32_t ref = page_ref(PG_SEQ, 2, k);
-            int32_t x = 4 + (int32_t)k * 59;
-            cv_text(x, 102, &FONT_T, ref_name(ref), C_GRAY);
+            knob_label(30 + (int32_t)k * 60, ref_name(ref));
             ref_text(ref, t);
-            cv_text(x, 116, &FONT_S, t, C_HI);
-            cv_rect(x, 136, 54, 3, C_DIM);
-            cv_rect(x, 136, (int32_t)(ref_frac(ref) * 54u / 200u), 3, TCOL[cur_trk]);
+            big_value(30 + (int32_t)k * 60, t);
         }
     } else if (pg == PG_GLO && sub == 3u) {  /* BUILD AND CPU: the biggest type, a line each: now (peak); the build at the foot */
         static const char *const RL[6] = {"SEQ", "SETUP", "VOICES", "FX", "RENDER", "TOTAL"};
@@ -1088,12 +1075,9 @@ middle:
         }
         for (k = 0; k < 4u; k++) {
             uint32_t ref = PG_REF[PG_HOME][0][k];
-            int32_t x = 4 + (int32_t)k * 59;
-            cv_text(x, 102, &FONT_XS, ref_name(ref), C_GRAY);
+            knob_label(30 + (int32_t)k * 60, ref_name(ref));
             ref_text(ref, t);
-            cv_text(x, 116, &FONT_S, t, C_HI);
-            cv_rect(x, 136, 54, 3, C_DIM);
-            cv_rect(x, 136, (int32_t)(ref_frac(ref) * 54u / 200u), 3, C_HI);
+            big_value(30 + (int32_t)k * 60, t);
         }
     } else {
         for (k = 0; k < 4u; k++) {
