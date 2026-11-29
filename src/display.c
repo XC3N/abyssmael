@@ -90,16 +90,24 @@ static void env_curve(uint8_t *pt, uint32_t a, uint32_t dc, uint32_t s, uint32_t
 static uint8_t d3_tab[4097];                 /* 3 x the distance (in pixels), for a squared distance 0..4096 */
 static uint8_t d3_ready, bell_ring, bell_last;
 /* a value in the big type, in the smaller one when it would run into the next column (FREE, 1/8., names) */
-static void big_value(int32_t x, const char *t)
+static void big_value(int32_t cx, const char *t)   /* centred on cx, the biggest font that fits a 56 px segment */
 {
     if (text_w(&FONT_L, t) > 56 && text_w(&FONT_M, t) > 56 && text_w(&FONT_S, t) > 56)
-        cv_text(x, 130, &FONT_XS, t, C_WHITE);
+        cv_text(cx - text_w(&FONT_XS, t) / 2, 130, &FONT_XS, t, C_WHITE);
     else if (text_w(&FONT_L, t) > 56 && text_w(&FONT_M, t) > 56)
-        cv_text(x, 128, &FONT_S, t, C_WHITE);
+        cv_text(cx - text_w(&FONT_S, t) / 2, 128, &FONT_S, t, C_WHITE);
     else if (text_w(&FONT_L, t) > 56)
-        cv_text(x, 124, &FONT_M, t, C_WHITE);
+        cv_text(cx - text_w(&FONT_M, t) / 2, 124, &FONT_M, t, C_WHITE);
     else
-        cv_text(x, 120, &FONT_L, t, C_WHITE);
+        cv_text(cx - text_w(&FONT_L, t) / 2, 120, &FONT_L, t, C_WHITE);
+}
+/* the knobs' stripe: four equal segments of 60 px under the picture, a hairline above and between them */
+static void knob_stripe(void)
+{
+    int32_t i;
+    cv_rect(0, 100, 240, 1, C_LINE);
+    for (i = 1; i < 4; i++)
+        cv_rect(i * 60, 104, 1, 46, C_LINE);
 }
 static void d3_init(void)
 {
@@ -630,7 +638,7 @@ static void knob_label(int32_t xx, const char *nm)
             }
         }
     }
-    cv_text(xx, 103, &FONT_XS, t, ACC2);
+    cv_text(xx - text_w(&FONT_XS, t) / 2, 103, &FONT_XS, t, ACC2);
 }
 static void bell_draw(uint32_t pg, uint32_t sub)
 {
@@ -663,10 +671,11 @@ static void bell_draw(uint32_t pg, uint32_t sub)
     } else {                                 /* FILTER: the response: flat, a peak at the cutoff, then down; env amount a ghost where it opens to */
         filter_pic(p[TP_CUT], p[TP_RES], p[TP_KEYT], p[TP_FENV]);
     }
-    /* the four values, big, under the picture: a small name and the number */
+    /* the four values, big, under the picture: a small name and the number, each centred in its segment */
+    knob_stripe();
     for (k = 0; k < nk; k++) {
         uint32_t ref = page_ref(pg, sub, k);
-        int32_t xx = nk == 1u ? 4 : 4 + (int32_t)k * 59;
+        int32_t xx = nk == 1u ? 120 : 30 + (int32_t)k * 60;   /* the segment's middle */
         {
             const char *nm = ref_name(ref);
             if (nm[0] == 'F' && nm[1] == 'I' && nm[2] == 'L' && nm[5] == 'R' && nm[6] == ' ')   /* "FILTER ATTACK": the page says FILTER */
@@ -709,9 +718,10 @@ static void fx_sync_draw(void)
         glow_at(xx + 1, 98 - h / 2, 9, bright > 60u ? ACC3 : ACC2, k ? 20u + bright * 2u : 200u);
         cv_rect(xx, 98 - h, 3, h, k ? (bright > 85u ? mixc(ACC3, C_WHITE, (bright - 85u) * 6u) : mixc(GND_B, ACC3, bright)) : C_WHITE);
     }
+    knob_stripe();
     for (k = 0; k < 4u; k++) {
         uint32_t ref = page_ref(PG_FX, 1, k);
-        int32_t xx = 4 + (int32_t)k * 59;
+        int32_t xx = 30 + (int32_t)k * 60;
         knob_label(xx, ref_name(ref));
         ref_text(ref, t);
         big_value(xx, t);
