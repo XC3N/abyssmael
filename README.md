@@ -25,6 +25,8 @@ interrupted install resumes (device left in update mode); SAFE MODE and "Back to
 `js/fm1ota.js` and `js/fm1ports.js` are copied unchanged from fm1-base (MPL-2.0, Charles Vestal, Leo Kuroshita and
 contributors). Stock V15 package: M-VAVE, fm1_open (Apache-2.0).
 
+The splash screen's name is set in the font H74 Ghetto Wolves by Hydro74 (https://github.com/Hydro74).
+
 Live site: https://xc3n.github.io/abyssmael/ (deployed by .github/workflows/pages.yml on every push to main).
 
 ## Test builds (main / test)
