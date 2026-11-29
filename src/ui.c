@@ -930,12 +930,12 @@ static void input(void)
             lb |= 1u << B_REC;
         if (sc_dirty)
             lb |= 1u << B_SAVE;
-        {   /* OCT- / OCT+, as on other keyboards: both lit at the default octave; one octave off, the key of that side
+        {   /* OCT- / OCT+, as on other keyboards: both dark at the default octave; one octave off, the key of that side
              * lit; two, it flashes twice; three, three times, a pause, and again. The LEDs' bits are the buttons' the other way round. */
             uint32_t o = ui.oct > 3u ? ui.oct - 3u : 3u - ui.oct, lit = 0;
             const uint32_t up = 1u << B_OCTDN, dn = 1u << B_OCTUP, side = ui.oct > 3u ? up : dn;
             if (o == 0u) {
-                lit = up | dn;
+                lit = 0;                     /* both dark: the default octave */
             } else if (o == 1u) {
                 lit = side;
             } else {
