@@ -169,7 +169,7 @@ static const char *ref_name(uint32_t ref)
 {
     const pdesc_t *d = ref_desc(ref);
     if (ref == 0x64u)
-        return sc.gp[GP_DSYNC] ? "NOTE" : "TIME";
+        return sc.gp[GP_DSYNC] ? "NOTE" : "TIME (MS)";
     if (d->kind == K_INSTP)
         return INST_P[sc.tp[cur_trk][TP_INST]][ref - TP_P0];
     return d->name;
@@ -184,7 +184,6 @@ static void ref_text(uint32_t ref, char *t)
             text_cat(t, DSYNC_NAME[sc.gp[GP_DSYNC] % 13u]);
         } else {
             int_text((int32_t)(20.0f + 720.0f * (float)sc.gp[GP_DTIME] / 100.0f + 0.5f), t);
-            text_cat(t, " MS");
         }
         return;
     }
