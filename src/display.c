@@ -826,7 +826,7 @@ middle:
         const uint8_t *p = sc.tp[cur_trk];
         uint32_t len = p[TP_ELEN], hits = playing ? eu_hits_now[cur_trk] : p[TP_EHITS], rot = playing ? eu_rot_now[cur_trk] : p[TP_EROT] % len;
         uint32_t cur = seq_cur[cur_trk], sel = 99;
-        int32_t cx = 62, cy = 62, r = 50, px0 = 0, py0 = 0, fx = 0, fy = 0, hn_sel = -1;
+        int32_t cx = 62, cy = 50, r = 40, px0 = 0, py0 = 0, fx = 0, fy = 0, hn_sel = -1;
         if (hits > len)
             hits = len;
         if (ui.hold_step >= 0)
@@ -836,8 +836,8 @@ middle:
         {   /* the ring in the new style: the ground, a soft band along the circle, glowing hits; the playing one white */
             int32_t gx, gy;
             d3_init();
-            for (gy = 0; gy < 122; gy++)
-                ground_row(gy, (uint32_t)gy * 100u / 122u);
+            for (gy = 0; gy < 100; gy++)
+                ground_row(gy, (uint32_t)gy);
             for (gy = cy - r - 10; gy <= cy + r + 10; gy++)
                 for (gx = cx - r - 10; gx <= cx + r + 10; gx++) {
                     int32_t ddx = gx - cx, ddy = gy - cy;
@@ -909,12 +909,9 @@ middle:
         }
         for (k = 0; k < 4u; k++) {
             uint32_t ref = page_ref(PG_SEQ, 2, k);
-            int32_t x = 4 + (int32_t)k * 59;
-            cv_text(x, 122, &FONT_T, ref_name(ref), C_GRAY);
+            knob_label(30 + (int32_t)k * 60, ref_name(ref));
             ref_text(ref, t);
-            cv_text(x, 134, &FONT_S, t, C_HI);
-            cv_rect(x, 156, 54, 3, C_DIM);
-            cv_rect(x, 156, (int32_t)(ref_frac(ref) * 54u / 200u), 3, TCOL[cur_trk]);
+            big_value(30 + (int32_t)k * 60, t);
         }
     } else if (pg == PG_SEQ && sub == 2u) {  /* the pattern: 16 cells, each note's name and height, the values */
         const uint8_t *p = sc.tp[cur_trk];
@@ -1079,18 +1076,20 @@ middle:
             ref_text(ref, t);
             big_value(30 + (int32_t)k * 60, t);
         }
-    } else {
+    } else {                                 /* the pages with no picture of their own: four glowing columns, one for each knob */
+        int32_t gy;
+        for (gy = 0; gy < 100; gy++)
+            ground_row(gy, (uint32_t)gy);
         for (k = 0; k < 4u; k++) {
             uint32_t ref = page_ref(pg, sub, k);
-            int32_t y = (int32_t)k * 40;
-            cv_text(10, y + 2, &FONT_XS, "K", C_DIM);
-            int_text((int32_t)k + 1, t);
-            cv_text(18, y + 2, &FONT_XS, t, C_DIM);
-            cv_text(32, y, &FONT_S, ref_name(ref), C_GRAY);
+            int32_t cx = 30 + (int32_t)k * 60, h = 6 + (int32_t)(ref_frac(ref) * 80u / 200u);
+            int32_t yy;
+            glow_at(cx, 96 - h, 12, ACC2, 70u + (uint32_t)h);
+            for (yy = 0; yy < h; yy++)
+                cv_rect(cx - 6, 96 - yy, 12, 1, mixc(GND_B, (ref & 0x80u) ? ACC3 : ACC2, 30u + (uint32_t)yy * 70u / (uint32_t)h));
+            knob_label(cx, ref_name(ref));
             ref_text(ref, t);
-            cv_text(232 - text_w(&FONT_B, t), y, &FONT_B, t, C_HI);
-            cv_rect(32, y + 22, 200, 5, C_LINE);
-            cv_rect(32, y + 22, (int32_t)ref_frac(ref), 5, (ref & 0x80u) ? C_AMB : TCOL[cur_trk]);
+            big_value(cx, t);
         }
     }
     cv_blit(0, 40);
