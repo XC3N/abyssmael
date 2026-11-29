@@ -26,7 +26,7 @@ static const char *const INST_NAME[NINST] = {"DRONE", "PAD", "BELL", "PLUCK", "T
 static const char *const INST_P[NINST][8] = {
     {"DETUNE", "FIFTH", "OCTAVE", "SUB", "BREATH", "DRIVE", "DRIFT", "NOISE"},
     {"DETUNE", "BLEND", "SHAPE", "CHORUS", "HARMONIC", "VIBRATO", "AIR", "WIDTH"},
-    {"RATIO", "INDEX", "INDEX DECAY", "BEAT", "STRIKE", "PARTIAL", "SPREAD", "TONE"},
+    {"RATIO", "INDEX", "INDEX DECAY", "DETUNE", "STRIKE", "PARTIAL", "SPREAD", "TONE"},
     {"DAMP", "BRIGHT", "SUSTAIN", "POSITION", "BOW", "OCTAVE", "SPREAD", "DRIFT"},
     {"COLOR", "WIDTH", "GUST", "DEPTH", "CRACKLE", "PITCHED", "MOVE", "HISS"},
 };
