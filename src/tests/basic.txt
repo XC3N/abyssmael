@@ -1,3 +1,4 @@
+splashshot splash.png
 # ABYSSMAEL 0.4 in the host simulator
 wait 600
 expect playing 1

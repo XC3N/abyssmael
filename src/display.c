@@ -721,6 +721,118 @@ static void fx_sync_draw(void)
     }
 }
 
+
+/* ---- the boot splash (APP_SPLASH): a moon over a quiet sea, drawn in code in two strips, the name a bitmap from the font.
+ * The whole 240 x 240 screen. The picture is done pixel by pixel in floats once, at boot, then the waves and the moon's light
+ * are added as sub-pixel points. ---- */
+#include "splash_title.h"
+#define SP_HZ 128
+static int32_t sp_oy;                    /* the strip's first row */
+static void sp_add(int32_t x16, int32_t y16, uint32_t k, uint32_t cr, uint32_t cg, uint32_t cb)
+{
+    splat(x16, y16 - sp_oy * 16, k, cr, cg, cb);
+}
+static float sp_lerp(float a, float b, float t) { return a + (b - a) * t; }
+static void sp_pixel(int32_t x, int32_t y, float *r, float *g, float *b)
+{
+    float t, pa, dx = (float)x - 120.0f, dy = (float)y - (float)(SP_HZ - 22), dd, gl, cov, fade;
+    if (y < SP_HZ) {
+        t = (float)y / (float)SP_HZ;
+        *r = sp_lerp(4.0f, 33.0f, t); *g = sp_lerp(27.0f, 47.0f, t); *b = sp_lerp(21.0f, 69.0f, t);
+        pa = 0.40f * (1.0f - (float)y / ((float)SP_HZ * 0.7f));         /* a discreet purple at the top */
+        if (pa > 0.0f) { *r = sp_lerp(*r, 77.0f, pa); *g = sp_lerp(*g, 25.0f, pa); *b = sp_lerp(*b, 77.0f, pa); }
+    } else {
+        t = (float)(y - SP_HZ) / (float)(240 - SP_HZ);
+        *r = sp_lerp(27.0f, 4.0f, t); *g = sp_lerp(58.0f, 27.0f, t); *b = sp_lerp(75.0f, 21.0f, t);
+    }
+    if (y > SP_HZ - 20 && y < SP_HZ + 8) {                                /* the haze on the horizon */
+        float hh = (y < SP_HZ - 6 ? (float)(y - (SP_HZ - 20)) / 14.0f : 1.0f - (float)(y - (SP_HZ - 6)) / 14.0f) * 0.22f;
+        if (hh > 0.0f) { *r = sp_lerp(*r, 76.0f, hh); *g = sp_lerp(*g, 224.0f, hh); *b = sp_lerp(*b, 210.0f, hh); }
+    }
+    dd = amb_sqrt(dx * dx + dy * dy);
+    gl = 1.0f - dd / 58.0f;                                               /* the moon's glow */
+    if (gl > 0.0f) { gl *= 0.26f * gl + 0.0f; *r += 76.0f * gl; *g += 224.0f * gl; *b += 210.0f * gl; }
+    cov = 12.5f - dd;                                                     /* the disc, anti-aliased */
+    if (cov > 0.0f) {
+        cov = cov > 1.0f ? 1.0f : cov;
+        *r = sp_lerp(*r, 201.0f, cov); *g = sp_lerp(*g, 243.0f, cov); *b = sp_lerp(*b, 238.0f, cov);
+    }
+    if (y == SP_HZ) { *r = 34.0f; *g = 170.0f; *b = 161.0f; }
+    if (y > 170) {                                                        /* the name's ground: fades to black downwards */
+        fade = 1.0f - (float)(y - 170) / 50.0f;
+        fade = fade < 0.0f ? 0.0f : fade;
+        *r *= fade; *g *= fade; *b *= fade;
+    }
+}
+static float sp_wave(int32_t i, float x)
+{
+    return (float)(SP_HZ + 9 + i * 9) + fm_sinf(x * 0.05f + (float)i * 2.1f) * (1.0f + (float)i * 0.3f);
+}
+static void sp_strip(int32_t y0, int32_t h)
+{
+    static const int8_t BY[16] = {-8, 0, -6, 2, 4, -4, 6, -2, -5, 3, -7, 1, 7, -1, 5, -3};
+    int32_t x, y, i;
+    uint32_t seed = 4242u;
+    sp_oy = y0;
+    cv_begin(240, (uint32_t)h, C_BLACK);
+    for (y = 0; y < h; y++)
+        for (x = 0; x < 240; x++) {
+            float r, g, b;
+            int32_t d = BY[((y0 + y) & 3) * 4 + (x & 3)], rr, gg, bb;
+            sp_pixel(x, y0 + y, &r, &g, &b);
+            rr = ((int32_t)r + d) >> 3; gg = ((int32_t)g + d) >> 2; bb = ((int32_t)b + d) >> 3;
+            rr = rr < 0 ? 0 : rr > 31 ? 31 : rr; gg = gg < 0 ? 0 : gg > 63 ? 63 : gg; bb = bb < 0 ? 0 : bb > 31 ? 31 : bb;
+            cv_px[(uint32_t)y * cv_w + (uint32_t)x] = swap16((uint16_t)(rr << 11 | gg << 5 | bb));
+        }
+    for (i = 0; i < 64; i++) {                                            /* stars */
+        int32_t sx, sy;
+        seed = seed * 1103515245u + 12345u; sx = (int32_t)((seed >> 8) % 240u);
+        seed = seed * 1103515245u + 12345u; sy = (int32_t)((seed >> 8) % (uint32_t)(SP_HZ - 12));
+        if (sy >= y0 && sy < y0 + h)
+            light_px(sx, sy - y0, 70u + (uint32_t)(i % 4) * 30u, 24, 48, 24);
+    }
+    for (i = 0; i < 6; i++)                                               /* the waves, faint */
+        for (x = 0; x < 240; x++)
+            sp_add(x * 16, (int32_t)(sp_wave(i, (float)x) * 16.0f), 52u, 9u, 56u, 26u);
+    for (i = 0; i < 5; i++) {                                             /* the moon's light on the crests: thin, staggered, tapering; not on the wave above the name */
+        float tt = (float)i / 4.0f, w = 30.0f * (1.0f - tt * 0.5f), off = (float)(i % 2 ? 1 : -1) * (3.0f + tt * 4.0f), xf;
+        for (xf = 120.0f + off - w; xf <= 120.0f + off + w; xf += 1.0f) {
+            float k = 1.0f - fm_fabsf(xf - 120.0f - off) / w;
+            sp_add((int32_t)(xf * 16.0f), (int32_t)(sp_wave(i, xf) * 16.0f), (uint32_t)(250.0f * k * (1.0f - tt * 0.3f)), 29u, 63u, 31u);
+            sp_add((int32_t)(xf * 16.0f), (int32_t)(sp_wave(i, xf) * 16.0f) + 12, (uint32_t)(110.0f * k * (1.0f - tt * 0.3f)), 29u, 63u, 31u);
+        }
+    }
+    {   /* the name */
+        int32_t tx = (240 - (int32_t)SPL_TW) / 2, ty = 184;
+        for (y = 0; y < (int32_t)SPL_TH; y++) {
+            int32_t cy = ty + y - y0;
+            if (cy < 0 || cy >= h)
+                continue;
+            for (x = 0; x < (int32_t)SPL_TW; x++) {
+                uint32_t a = SPL_TITLE[y * (int32_t)SPL_TW + x], v, r, g, b;
+                if (!a)
+                    continue;
+                v = swap16(cv_px[(uint32_t)cy * cv_w + (uint32_t)(tx + x)]);
+                r = ((v >> 11) * (255u - a) + 25u * a) / 255u;            /* c9f3ee in 565: 25, 60, 29 */
+                g = (((v >> 5) & 63u) * (255u - a) + 60u * a) / 255u;
+                b = ((v & 31u) * (255u - a) + 29u * a) / 255u;
+                cv_px[(uint32_t)cy * cv_w + (uint32_t)(tx + x)] = swap16((uint16_t)(r << 11 | g << 5 | b));
+            }
+        }
+    }
+    {   /* the version, small, under the name */
+        int32_t ty = 232 - y0;
+        int32_t tw = text_w(&FONT_XS, APP_TAGLINE);
+        if (ty > -12 && ty < h)
+            cv_text((240 - tw) / 2, ty - 10, &FONT_XS, APP_TAGLINE, C_DIM);
+    }
+    cv_blit(0, (uint32_t)y0);
+}
+void app_splash(void)
+{
+    sp_strip(0, 120);
+    sp_strip(120, 120);
+}
 static void draw(void)
 {
     /* the tonal voices (1-3) warm, the background voices (4, 5) cool */
@@ -1009,6 +1121,7 @@ middle:
             int_text((int32_t)ui.cpu_avg, c);
             text_cat(t, c);
             cv_text(8, 141, &FONT_S, t, C_GRAY);
+            cv_text(232 - text_w(&FONT_XS, "FONT H74 BY HYDRO74"), 146, &FONT_XS, "FONT H74 BY HYDRO74", C_DIM);
             tag_drawn = APP_TAGLINE[0] == 'v';
         }
     } else if (pg == PG_FX && sub == 1u) {
