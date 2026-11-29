@@ -174,6 +174,8 @@ static const char *ref_name(uint32_t ref)
         return INST_P[sc.tp[cur_trk][TP_INST]][ref - TP_P0];
     return d->name;
 }
+static const char *const BELL_RATIO[8] = {"0.5", "1", "1.41", "2", "2.76", "3.5", "4.2", "5.4"};   /* the engine's eight ratios (engines.c I_BELL) */
+#define IS_BELL_RATIO(ref) ((ref) == TP_P0 && sc.tp[cur_trk][TP_INST] == I_BELL)
 static void ref_text(uint32_t ref, char *t)
 {
     const pdesc_t *d = ref_desc(ref);
@@ -185,6 +187,10 @@ static void ref_text(uint32_t ref, char *t)
         } else {
             int_text((int32_t)(20.0f + 720.0f * (float)sc.gp[GP_DTIME] / 100.0f + 0.5f), t);
         }
+        return;
+    }
+    if (IS_BELL_RATIO(ref)) {                /* the bell's RATIO: the value it plays, one of eight */
+        text_cat(t, BELL_RATIO[(v * 7u + 50u) / 100u]);
         return;
     }
     if (ref == TP_EROT)                      /* ROTATE only counts up to the steps: 15 on 12 steps is 3 */
@@ -239,6 +245,10 @@ static void ref_turn(uint32_t ref, int32_t e)
         sc_dirty = 1;
         ui.redraw = 1;
         return;
+    }
+    if (IS_BELL_RATIO(ref)) {                /* eight steps, each stored at its own centre */
+        int32_t n = clamp((int32_t)((*p * 7u + 50u) / 100u) + e, 0, 7);
+        v = (n * 100 + 3) / 7;
     }
     if (ref == TP_EROT) {                    /* ROTATE runs 0 to steps - 1, from where it shows */
         int32_t n = (int32_t)sc.tp[cur_trk][TP_ELEN];

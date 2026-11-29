@@ -48,6 +48,9 @@ shot bell_env2.png
 tap EDIT
 wait 40
 shot bell_metal.png
+spin K1 -3
+wait 40
+shot bell_ratio.png
 spin PRESET 1
 wait 40
 shot bell_strike.png
