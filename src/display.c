@@ -93,13 +93,13 @@ static uint8_t d3_ready, bell_ring, bell_last;
 static void big_value(int32_t x, const char *t)
 {
     if (text_w(&FONT_L, t) > 56 && text_w(&FONT_M, t) > 56 && text_w(&FONT_S, t) > 56)
-        cv_text(x, 124, &FONT_XS, t, C_WHITE);
+        cv_text(x, 130, &FONT_XS, t, C_WHITE);
     else if (text_w(&FONT_L, t) > 56 && text_w(&FONT_M, t) > 56)
-        cv_text(x, 122, &FONT_S, t, C_WHITE);
+        cv_text(x, 128, &FONT_S, t, C_WHITE);
     else if (text_w(&FONT_L, t) > 56)
-        cv_text(x, 118, &FONT_M, t, C_WHITE);
+        cv_text(x, 124, &FONT_M, t, C_WHITE);
     else
-        cv_text(x, 114, &FONT_L, t, C_WHITE);
+        cv_text(x, 120, &FONT_L, t, C_WHITE);
 }
 static void d3_init(void)
 {
@@ -566,9 +566,18 @@ static float amb_sqrt(float v)
     return g;
 }
 /* the filter: a smooth two-pole response on a log frequency axis, the resonance a peak at the cutoff, a ghost where the envelope opens it */
+static float filt_y(float xf, float fc, float q)
+{
+    float u = (xf + 4.0f) / fc, d = 1.0f - u * u, m = 1.0f / amb_sqrt(d * d + u * u / (q * q)), y;
+    if (m > 1.5f) m = 1.5f + (m - 1.5f) * 0.35f;          /* a tall resonance is squeezed, not cut off at the top */
+    y = 88.0f - 16.0f * m;
+    if (u > 1.0f)                                         /* the slope falls faster: it leaves the picture */
+        y += (u - 1.0f) * 220.0f;
+    return y < 4.0f ? 4.0f : y > 95.0f ? 95.0f : y;
+}
 static void filter_pic(uint32_t cut, uint32_t res, uint32_t keyt, uint32_t amt)
 {
-    int32_t pass, x;
+    int32_t pass, x, s;
     float q = 0.7f + (float)res * 0.032f;       /* up to about 3.9: a round peak, not a spike */
     float fc0 = 20.0f + (float)cut * 1.9f + ((float)keyt - 50.0f) / 6.0f;
     bell_ground();
@@ -576,27 +585,19 @@ static void filter_pic(uint32_t cut, uint32_t res, uint32_t keyt, uint32_t amt)
         cv_rect(4 + x, 4, 1, 92, GND_B);
     for (pass = 1; pass >= 0; pass--) {
         float fc = pass ? fc0 + (float)amt * (222.0f - fc0) / 200.0f : fc0;
-        for (x = 0; x < 232; x++) {
-            float u = ((float)x + 4.0f) / fc, d = 1.0f - u * u;
-            float m = 1.0f / amb_sqrt(d * d + u * u / (q * q));
-            int32_t y16, a, yb;
-            if (m > 1.5f) m = 1.5f + (m - 1.5f) * 0.35f;      /* a tall resonance is squeezed, not cut off at the top */
-            y16 = (int32_t)((88.0f - 16.0f * m) * 16.0f);
-            if (u > 1.0f) {                       /* the slope falls faster: pull it down a touch so it leaves the picture */
-                y16 += (int32_t)((u - 1.0f) * 220.0f);
+        if (!pass)
+            for (x = 0; x < 232; x++) {                     /* the fill under the curve */
+                int32_t a, yb = (int32_t)filt_y((float)x, fc, q);
+                for (a = yb; a < 96; a++)
+                    light_px(4 + x, a, 30u, 0, 26, 14);
             }
-            if (y16 < 4 * 16) y16 = 4 * 16;
-            if (y16 > 96 * 16) y16 = 96 * 16;
-            if (pass) {
-                if ((x & 3) < 2) soft_plot(4 + x, y16, 150u, 4, 40, 28);
-                continue;
-            }
-            yb = y16 >> 4;
-            for (a = yb; a < 96; a++)
-                light_px(4 + x, a, 30u, 0, 26, 14);
-            soft_plot(4 + x, y16, 255u, 9, 56, 26);
-            soft_plot(4 + x, y16 - 32, 80u, 5, 36, 20);
-            soft_plot(4 + x, y16 + 32, 80u, 5, 36, 20);
+        for (s = 0; s < 232 * 4; s++) {                     /* the line: points a quarter pixel apart, each over four pixels, three deep */
+            float xf = (float)s * 0.25f, y = filt_y(xf, fc, q);
+            int32_t px = (int32_t)((xf + 4.0f) * 16.0f), py = (int32_t)(y * 16.0f), o;
+            if (pass && (s & 31) >= 16)
+                continue;                                    /* the ghost is dashed */
+            for (o = -1; o <= 1; o++)
+                splat(px, py + o * 11, pass ? 26u : 44u, pass ? 4u : 9u, pass ? 40u : 56u, pass ? 28u : 26u);
         }
     }
     glow_at(4 + (int32_t)fc0, 64, 8, ACC1, 90u);
@@ -606,11 +607,13 @@ static void knob_label(int32_t xx, const char *nm)
 {
     char t[24];
     uint32_t i = 0, j;
-    static const char *const LONG[][2] = {{"AMOUNT", "AMT"}, {"TRACK", "TRK"}, {"FEEDBACK", "FDBK"}, {"RESONANCE", "RESO"}, {"DECAY", "DEC"}};
+    static const char *const LONG[][2] = {{"AMOUNT", "AMT"}, {"TRACK", "TRK"}, {"FEEDBACK", "FDBK"}, {"RESONANCE", "RES"}, {"DECAY", "DEC"}};
+    if (nm[0] == 'D' && nm[1] == 'E' && nm[2] == 'L' && nm[5] == ' ' && nm[6])   /* "DELAY MIX": the page says DELAY */
+        nm += 6;
     for (; nm[i] && i < 22u; i++)
         t[i] = nm[i];
     t[i] = 0;
-    for (j = 0; text_w(&FONT_T, t) > 50 && j < 5u; j++) {
+    for (j = 0; text_w(&FONT_XS, t) > 56 && j < 5u; j++) {
         uint32_t n = 0, m = 0, k;
         while (LONG[j][0][n]) n++;
         for (k = 0; t[k]; k++) {
@@ -627,7 +630,7 @@ static void knob_label(int32_t xx, const char *nm)
             }
         }
     }
-    cv_text(xx, 102, &FONT_T, t, ACC2);
+    cv_text(xx, 103, &FONT_XS, t, ACC2);
 }
 static void bell_draw(uint32_t pg, uint32_t sub)
 {
@@ -693,21 +696,21 @@ static void fx_sync_draw(void)
     amp = 40u + mx * 60u / 100u;                               /* the loudness of the first echo 40..100 */
     for (k = 0; k < 12u; k++) {
         int32_t xx = 4 + (int32_t)(k * dl_px), h;
+        uint32_t bright, q;
         if (xx > 236)
             break;
         h = (int32_t)(k ? amp : 100u) * 84 / 100;
-        {   /* each echo is the feedback of the one before */
-            uint32_t q;
-            for (q = 0; q < k; q++)
-                h = h * (int32_t)(fb * 92u / 100u + 4u) / 100;
-        }
+        for (q = 0; q < k; q++)              /* each echo is the feedback of the one before */
+            h = h * (int32_t)(fb * 92u / 100u + 4u) / 100;
         if (h < 2)
             break;
-        glow_at(xx + 1, 98 - h / 2, 9, ACC2, k ? 90u : 160u);
-        cv_rect(xx, 98 - h, 3, h, k ? mixc(PAL0, ACC3, tone) : C_WHITE);
+        /* TONE: how bright the repeats stay. Low: they go dark and dull a little more with each echo; high: they stay bright and glowing */
+        bright = k ? (uint32_t)clamp((int32_t)tone - (int32_t)k * (100 - (int32_t)tone) / 5, 0, 100) : 100u;
+        glow_at(xx + 1, 98 - h / 2, 9, bright > 60u ? ACC3 : ACC2, k ? 20u + bright * 2u : 200u);
+        cv_rect(xx, 98 - h, 3, h, k ? (bright > 85u ? mixc(ACC3, C_WHITE, (bright - 85u) * 6u) : mixc(GND_B, ACC3, bright)) : C_WHITE);
     }
     for (k = 0; k < 4u; k++) {
-        uint32_t ref = page_ref(PG_FX, 3, k);
+        uint32_t ref = page_ref(PG_FX, 1, k);
         int32_t xx = 4 + (int32_t)k * 59;
         knob_label(xx, ref_name(ref));
         ref_text(ref, t);
@@ -1014,7 +1017,7 @@ middle:
             cv_text(8, 141, &FONT_S, t, C_GRAY);
             tag_drawn = APP_TAGLINE[0] == 'v';
         }
-    } else if (pg == PG_FX && sub == 3u) {
+    } else if (pg == PG_FX && sub == 1u) {
         fx_sync_draw();
     } else if (bell_page(pg)) {              /* the bell: one picture per page, drawn from the four values, big numbers under it */
         bell_draw(pg, sub);

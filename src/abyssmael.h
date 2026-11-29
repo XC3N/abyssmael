@@ -63,8 +63,8 @@ static const char *const ARP_PAT[4] = {"UP", "DOWN", "UP DOWN", "RANDOM"};
 static const char *const OFF_ON[2] = {"OFF", "ON"};
 /* the delay's tempo sync (GP_DSYNC): FREE uses TIME; else the time is this many beats at the scene's tempo, halved until it
  * fits the delay line (0.72 s). T: triplet, dot: dotted. The right channel then runs at the same time as the left. */
-static const char *const DSYNC_NAME[9] = {"FREE", "1/16", "1/8T", "1/8", "1/8.", "1/4T", "1/4", "1/4.", "1/2"};
-static const float DSYNC_BEATS[9] = {0.0f, 0.25f, 1.0f / 3.0f, 0.5f, 0.75f, 2.0f / 3.0f, 1.0f, 1.5f, 2.0f};
+static const char *const DSYNC_NAME[13] = {"FREE", "1/16", "1/16.", "1/16T", "1/8", "1/8.", "1/8T", "1/4", "1/4.", "1/4T", "1/2", "1/2.", "1/2T"};   /* 1 + note * 3 + feel (straight, dotted, triplet) */
+static const float DSYNC_BEATS[13] = {0.0f, 0.25f, 0.375f, 1.0f / 6.0f, 0.5f, 0.75f, 1.0f / 3.0f, 1.0f, 1.5f, 2.0f / 3.0f, 2.0f, 3.0f, 4.0f / 3.0f};
 static const char *const MOVE_NAME[4] = {"FIFTH", "FOURTH", "STEP", "ANY"};
 static const char *const THEME_NAME[5] = {"GREEN", "AMBER", "CYAN", "RED", "MONO"};
 static const uint8_t TRACK_ROLE[NTRK] = {I_BELL, I_PLUCK, I_PAD, I_DRONE, I_TEXTURE};   /* tonal: 1-3, background: 4-5 */
@@ -153,7 +153,7 @@ static const pdesc_t GPD[NGP] = {
     {"DELAY MIX", 0, 100, K_PCT, 2, 0}, {"SIZE", 0, 100, K_PCT, 2, 0}, {"DAMPING", 0, 100, K_PCT, 2, 0},
     {"SHIMMER", 0, 100, K_PCT, 2, 0}, {"REVERB MIX", 0, 100, K_PCT, 2, 0},
     {"DARK", 0, 100, K_PCT, 2, 0}, {"ACTIVITY", 0, 100, K_PCT, 2, 0}, {"SPACE", 0, 100, K_PCT, 2, 0},
-    {"SLEEP TIMER", 0, 100, K_SLEEP, 1, 0}, {"DELAY SYNC", 0, 8, K_ENUM, 1, DSYNC_NAME},
+    {"SLEEP TIMER", 0, 100, K_SLEEP, 1, 0}, {"DELAY SYNC", 0, 12, K_ENUM, 1, DSYNC_NAME},
 };
 
 /* the pages: button, its pages, four values each (a track value, or G(...) for a global one) */
@@ -161,13 +161,13 @@ static const pdesc_t GPD[NGP] = {
 enum { PG_HOME, PG_EDIT, PG_ENV, PG_LFO, PG_SEQ, PG_ARP, PG_FX, PG_GLO, PG_MIX, PG_SCALE, PG_SAV, NPG };
 static const char *const PG_NAME[NPG] = {"HOME", "EDIT", "ENV", "LFO", "SEQ", "ARP", "FX", "GLO", "MIX", "SCALE", "SAV"};
 static const uint8_t PG_BTN[NPG] = {B_HOME, B_EDIT, B_ENV, B_LFO, B_SEQ, B_ARP, B_FX, B_GLO, 0xFFu, B_SEL, B_SAVE};   /* MIX: a black key */
-static const uint8_t PG_N[NPG] = {2, 2, 2, 2, 3, 2, 4, 4, 1, 2, 2};   /* GLO's fourth page is on black key 4 (BUILD AND CPU) */
+static const uint8_t PG_N[NPG] = {2, 2, 2, 2, 3, 2, 3, 4, 1, 2, 2};   /* GLO's fourth page is on black key 4 (BUILD AND CPU) */
 static const char *const PG_TITLE[NPG][4] = {
     {"HOME", "SESSION"}, {"SOUND A", "SOUND B", "FILTER"}, {"AMP ENVELOPE", "FILTER"}, {"LFO 1", "LFO 2"}, {"SEQUENCER", "", "PATTERN"},
-    {"ARPEGGIO", "ARP SOURCE"}, {"TRACK MIX", "DELAY", "SHIMMER REVERB", "DELAY SYNC"}, {"KEY AND TIME", "DRIFT", "AGE", "NOW (PEAK) K1 CLEARS"}, {"MUTE AND SOLO"}, {"KEY, SCALE, KEYS", "NOTE ENTRY"}, {"PROJECTS", "NAME"}};
+    {"ARPEGGIO", "ARP SOURCE"}, {"TRACK MIX", "DELAY", "SHIMMER REVERB"}, {"KEY AND TIME", "DRIFT", "AGE", "NOW (PEAK) K1 CLEARS"}, {"MUTE AND SOLO"}, {"KEY, SCALE, KEYS", "NOTE ENTRY"}, {"PROJECTS", "NAME"}};
 /* the pages' short names, for the black keys */
 static const char *const PG_SHORT[NPG][4] = {
-    {""}, {"SND A", "SND B"}, {"AMP", "FILT"}, {"LFO1", "LFO2"}, {"SEQ", "", "PATT"}, {"ARP", "SRC"}, {"MIX", "DELAY", "VERB", "SYNC"},
+    {""}, {"SND A", "SND B"}, {"AMP", "FILT"}, {"LFO1", "LFO2"}, {"SEQ", "", "PATT"}, {"ARP", "SRC"}, {"MIX", "DELAY", "VERB"},
     {"KEY", "DRIFT", "AGE", "INFO"}, {""}, {"SCALE", "ENTRY"}, {"LOAD", "NAME"}};
 static const uint8_t PG_REF[NPG][4][4] = {
     {{G(GP_DARK), G(GP_ACT), G(GP_SPACE), TP_LEVEL}, {G(GP_SLEEP), G(GP_TEMPO), G(GP_SWING), G(GP_DRIFT)}},
@@ -177,7 +177,7 @@ static const uint8_t PG_REF[NPG][4][4] = {
     {{TP_RATE, TP_GATE, TP_OCT, TP_ACCENT}, {0}, {0}},   /* SEQ 2 and 3: the mode's (seq_ref) */
     {{TP_ARPON, TP_ARPRATE, TP_ARPPAT, TP_ARPGATE}, {TP_ARPSRC, TP_ARPON, TP_LEVEL, TP_PAN}},
     {{TP_LEVEL, TP_PAN, TP_DSEND, TP_RSEND}, {G(GP_DTIME), G(GP_DFB), G(GP_DTONE), G(GP_DMIX)},
-     {G(GP_RSIZE), G(GP_RDAMP), G(GP_RSHIM), G(GP_RMIX)}, {G(GP_DSYNC), G(GP_DFB), G(GP_DTONE), G(GP_DMIX)}},
+     {G(GP_RSIZE), G(GP_RDAMP), G(GP_RSHIM), G(GP_RMIX)}},
     {{G(GP_KEY), G(GP_SCALE), G(GP_TEMPO), G(GP_SWING)}, {G(GP_DRIFT), G(GP_MOVE), G(GP_TUNE), G(GP_THEME)},
      {G(GP_HISS), G(GP_CRACKLE), G(GP_WOW), G(GP_AGE)}},
     {{TP_LEVEL, TP_PAN, TP_DSEND, TP_RSEND}},

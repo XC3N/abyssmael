@@ -387,29 +387,45 @@ wait 40
 expect sn1 3
 expect cursor 2
 
-# the delay's tempo sync: FX has a fourth page, DELAY SYNC; the scene's tempo is 70
+# the delay page: K1 is TIME (ms) when FREE, the note when SYNC; black keys FREE SYNC STR DOT TRI; the scene's tempo is 70
 tap FX
 wait 40
 tap FX
 wait 40
-expect page 63
+tap FX
+wait 40
+expect page 61
+expect scale_mode 1
 expect dsync 0
 expect delay_ms 452
-spin K1 1
+tapkey b6
+wait 40
+expect dsync 7
+expect delay_ms 429
+spin K1 -1
+wait 40
+expect dsync 4
+expect delay_ms 429
+spin K1 -1
 wait 40
 expect dsync 1
 expect delay_ms 214
-spin K1 1
+tapkey b8
 wait 40
-expect delay_ms 286
-spin K1 4
+expect dsync 2
+expect delay_ms 321
+tapkey b9
 wait 40
-expect dsync 6
-expect delay_ms 429
+expect dsync 3
+expect delay_ms 143
+tapkey b7
+wait 40
+expect dsync 1
 shot fx_sync.png
-spin K1 -9
+tapkey b5
 wait 40
 expect dsync 0
+expect delay_ms 452
 
 # the instruments EDIT 1 and 2, one picture each, then ENV and the filter
 wait 1500

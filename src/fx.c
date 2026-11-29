@@ -103,7 +103,7 @@ static inline __attribute__((always_inline)) float dl_seconds(void)
 {
     uint32_t sy = sc.gp[GP_DSYNC], k;
     float t;
-    if (sy == 0u || sy >= 9u)
+    if (sy == 0u || sy >= 13u)
         return 0.02f + 0.72f * pct(sc.gp[GP_DTIME]);
     t = DSYNC_BEATS[sy] * 60.0f / (float)sc.gp[GP_TEMPO];
     for (k = 0; k < 6u && t > 0.72f; k++)

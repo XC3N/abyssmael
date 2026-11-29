@@ -11,6 +11,7 @@ static struct {
     uint8_t prev_page, mix_mode;         /* the page MIX came from; MIX's black keys: 0 mute, 1 solo */
     uint32_t mix_at;                     /* when the MIX key went down (held long: MIX only while held) */
     uint8_t wk1;                         /* the pattern page's white key down, plus one */
+    uint8_t dlast;                       /* the last SYNC value, for FREE and back */
     uint8_t cursor, adv;                 /* SEQ 3: the hit / step the white keys write into; adv: move on after a write */
     uint32_t wk_at;                      /* when the held white key went down */
     int8_t hold_step;                    /* SEQ 3, STEP: the white key held (K1 sets its note), -1 none */
@@ -99,6 +100,8 @@ static void say_show(const char *a, const char *b, int show)
 /* a page's value k: SEQ 2 and 3 show the track's mode's values */
 static uint32_t page_ref(uint32_t pg, uint32_t sub, uint32_t k)
 {
+    if (pg == PG_FX && sub == 1u && k == 0u)   /* the delay: K1 is TIME, or with SYNC its note length */
+        return 0x64u;
     if (pg == PG_SEQ && sub == 2u && sc.tp[cur_trk][TP_SMODE] == 1u) {   /* the pattern page: K1 the cursor, then what shapes it */
         static const uint8_t PAT_REF[4] = {0x62, TP_EROT, TP_EDIR, TP_ECHANCE};
         return PAT_REF[k];
@@ -150,17 +153,23 @@ static const pdesc_t PSD[4] = {{"SCALE MODE", 0, 1, K_ENUM, 1, OFF_ON}, {"KEYS O
                                {"CURSOR", 0, 15, K_POS1, 1, 0}, {"ADVANCE", 0, 1, K_ENUM, 1, OFF_ON}};
 static const pdesc_t *ref_desc(uint32_t ref)
 {
+    if (ref == 0x64u)
+        return &GPD[GP_DTIME];
     return ref >= 0x60u && ref < 0x64u ? &PSD[ref - 0x60u] : ref & 0x80u ? &GPD[ref & 0x7Fu] : &TPD[ref];
 }
 static uint8_t *ref_ptr(uint32_t ref)
 {
     if (ref >= 0x60u && ref < 0x64u)
         return ref == 0x60u ? (uint8_t *)&scale_mode : ref == 0x61u ? &ui.oct : ref == 0x62u ? &ui.cursor : &ui.adv;
+    if (ref == 0x64u)
+        return &sc.gp[GP_DTIME];
     return ref & 0x80u ? &sc.gp[ref & 0x7Fu] : &sc.tp[cur_trk][ref];
 }
 static const char *ref_name(uint32_t ref)
 {
     const pdesc_t *d = ref_desc(ref);
+    if (ref == 0x64u)
+        return sc.gp[GP_DSYNC] ? "NOTE" : "TIME";
     if (d->kind == K_INSTP)
         return INST_P[sc.tp[cur_trk][TP_INST]][ref - TP_P0];
     return d->name;
@@ -170,6 +179,15 @@ static void ref_text(uint32_t ref, char *t)
     const pdesc_t *d = ref_desc(ref);
     uint32_t v = *ref_ptr(ref);
     t[0] = 0;
+    if (ref == 0x64u) {                      /* the delay's timing: milliseconds, or the note */
+        if (sc.gp[GP_DSYNC]) {
+            text_cat(t, DSYNC_NAME[sc.gp[GP_DSYNC] % 13u]);
+        } else {
+            int_text((int32_t)(20.0f + 720.0f * (float)sc.gp[GP_DTIME] / 100.0f + 0.5f), t);
+            text_cat(t, " MS");
+        }
+        return;
+    }
     if (ref == TP_EROT)                      /* ROTATE only counts up to the steps: 15 on 12 steps is 3 */
         v %= sc.tp[cur_trk][TP_ELEN];
     switch (d->kind) {
@@ -194,6 +212,8 @@ static uint32_t seq_count(uint32_t t);
 static uint32_t ref_frac(uint32_t ref)   /* 0..200: the bar */
 {
     const pdesc_t *d = ref_desc(ref);
+    if (ref == 0x64u && sc.gp[GP_DSYNC])
+        return ((sc.gp[GP_DSYNC] - 1u) / 3u) * 200u / 3u;
     if (ref == 0x62u) {                      /* the cursor: full on the last step or hit */
         uint32_t n = seq_count(cur_trk);
         return n > 1u ? (ui.cursor < n ? ui.cursor : n - 1u) * 200u / (n - 1u) : 0u;
@@ -211,6 +231,16 @@ static void ref_turn(uint32_t ref, int32_t e)
     uint8_t *p = ref_ptr(ref);
     int32_t v = clamp((int32_t)*p + e * (int32_t)d->step, d->lo, d->hi);
     char t[16];
+    if (ref == 0x64u && sc.gp[GP_DSYNC]) {   /* the note, the feel kept */
+        int32_t n = clamp((int32_t)(sc.gp[GP_DSYNC] - 1u) / 3 + e, 0, 3), f = (int32_t)(sc.gp[GP_DSYNC] - 1u) % 3;
+        v = 1 + n * 3 + f;
+        if (v == (int32_t)sc.gp[GP_DSYNC])
+            return;
+        sc.gp[GP_DSYNC] = (uint8_t)v;
+        sc_dirty = 1;
+        ui.redraw = 1;
+        return;
+    }
     if (ref == TP_EROT) {                    /* ROTATE runs 0 to steps - 1, from where it shows */
         int32_t n = (int32_t)sc.tp[cur_trk][TP_ELEN];
         v = clamp((int32_t)(*p % (uint32_t)n) + e, 0, n - 1);
@@ -372,11 +402,12 @@ static uint32_t slot(uint32_t bi, uint32_t *arg, const char **lbl, uint32_t *lit
         return S_RAND;
     case PG_ARP: *lbl = ARP_LBL[c]; *lit = c == 0u ? !p[TP_ARPON] : p[TP_ARPON] && p[TP_ARPPAT] == c - 1u; return S_ARP;
     case PG_FX:
-        if (sub == 3u) {                     /* DELAY SYNC: the note lengths a key sets (K1 has all nine) */
-            static const uint8_t DS[5] = {0, 3, 4, 6, 7};   /* FREE, 1/8, 1/8., 1/4, 1/4. */
-            *arg = DS[c];
-            *lbl = DSYNC_NAME[DS[c]];
-            *lit = sc.gp[GP_DSYNC] == DS[c];
+        if (sub == 1u) {                     /* the delay: FREE or SYNC, and the feel of the note */
+            static const char *const DL[5] = {"FREE", "SYNC", "STR", "DOT", "TRI"};
+            uint32_t d = sc.gp[GP_DSYNC];
+            *arg = c;
+            *lbl = DL[c];
+            *lit = c == 0u ? d == 0u : c == 1u ? d != 0u : d != 0u && (d - 1u) % 3u == c - 2u;
             return S_DSYNC;
         }
         *lbl = SEND_LBL[c];
@@ -645,11 +676,22 @@ static void black_key(uint32_t bi, int down)
         sc_dirty = 1;
         app_say("SENDS", SEND_LBL[arg]);
         break;
-    case S_DSYNC:
-        sc.gp[GP_DSYNC] = (uint8_t)arg;
+    case S_DSYNC: {                          /* 0 FREE, 1 SYNC, 2 to 4 the feel: straight, dotted, triplet (and SYNC on) */
+        uint32_t d = sc.gp[GP_DSYNC];
+        if (arg == 0u) {
+            if (d)
+                ui.dlast = (uint8_t)d;
+            sc.gp[GP_DSYNC] = 0;
+        } else if (arg == 1u) {
+            sc.gp[GP_DSYNC] = d ? (uint8_t)d : ui.dlast ? ui.dlast : 7u;
+        } else {
+            uint32_t base = d ? d : ui.dlast ? ui.dlast : 7u;
+            sc.gp[GP_DSYNC] = (uint8_t)(1u + (base - 1u) / 3u * 3u + (arg - 2u));
+        }
         sc_dirty = 1;
-        app_say("DELAY SYNC", DSYNC_NAME[arg]);
+        app_say_quiet("DELAY", DSYNC_NAME[sc.gp[GP_DSYNC]]);
         break;
+    }
     case S_PLOAD:
         if (ui.proj < NFACT || proj_saved(ui.proj)) {
             char nm[12];
