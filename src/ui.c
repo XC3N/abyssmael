@@ -403,11 +403,12 @@ static uint32_t slot(uint32_t bi, uint32_t *arg, const char **lbl, uint32_t *lit
     case PG_ARP: *lbl = ARP_LBL[c]; *lit = c == 0u ? !p[TP_ARPON] : p[TP_ARPON] && p[TP_ARPPAT] == c - 1u; return S_ARP;
     case PG_FX:
         if (sub == 1u) {                     /* the delay: FREE or SYNC, and the feel of the note */
-            static const char *const DL[5] = {"FREE", "SYNC", "STR", "DOT", "TRI"};
-            uint32_t d = sc.gp[GP_DSYNC];
-            *arg = c;
+            static const char *const DL[5] = {"STR", "DOT", "TRI", "FREE", "SYNC"};
+            static const uint8_t DA[5] = {2, 3, 4, 0, 1};     /* the groups of the keys: [STR DOT TRI] [FREE SYNC] */
+            uint32_t d = sc.gp[GP_DSYNC], a = DA[c];
+            *arg = a;
             *lbl = DL[c];
-            *lit = c == 0u ? d == 0u : c == 1u ? d != 0u : d != 0u && (d - 1u) % 3u == c - 2u;
+            *lit = a == 0u ? d == 0u : a == 1u ? d != 0u : d != 0u && (d - 1u) % 3u == a - 2u;
             return S_DSYNC;
         }
         *lbl = SEND_LBL[c];
