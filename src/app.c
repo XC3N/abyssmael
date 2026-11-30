@@ -191,7 +191,7 @@ int app_expect(const char *what, int *got)
         *got = ui.adv;
     else if (!strcmp(what, "cursor"))
         *got = ui.cursor;
-    else if (!strcmp(what, "hn0") || !strcmp(what, "hn1") || !strcmp(what, "sn0") || !strcmp(what, "sn1"))
+    else if (!strcmp(what, "hn0") || !strcmp(what, "hn1") || !strcmp(what, "sn0") || !strcmp(what, "sn1") || !strcmp(what, "sn2") || !strcmp(what, "sn3"))
         *got = (what[0] == 'h' ? sc.hn : sc.sn)[cur_trk][what[2] - '0'];
     else if (!strcmp(what, "son"))
         *got = sc.son[cur_trk];

@@ -408,6 +408,28 @@ tapkey w3
 wait 40
 expect sn1 3
 expect cursor 2
+# REC STEP: a press writes at the cursor and moves on, on any page
+tap HOME
+wait 40
+tapkey b8
+wait 40
+expect page 42
+tap FX
+wait 40
+tapkey w5
+wait 40
+expect sn2 5
+expect cursor 3
+tapkey w6
+wait 40
+expect sn3 6
+expect cursor 4
+tap HOME
+wait 40
+tapkey b8
+wait 40
+tap SEQ
+wait 40
 
 # the delay page: K1 is TIME (ms) when FREE, the note when SYNC; black keys STR DOT TRI SYNC FREE; the scene's tempo is 70
 tap FX

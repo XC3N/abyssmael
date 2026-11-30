@@ -563,6 +563,8 @@ static uint32_t seq_count(uint32_t t)
 /* SEQ 3 entering notes: white key wi writes its degree at the cursor, which moves on */
 static void note_enter(uint32_t wi)
 {
+    if (ui.cursor >= seq_count(cur_trk))      /* the pattern got shorter: back to the start */
+        ui.cursor = 0;
     if (sc.tp[cur_trk][TP_SMODE] == 1u) {
         sc.hn[cur_trk][ui.cursor] = (uint8_t)wi;
     } else {
@@ -570,8 +572,9 @@ static void note_enter(uint32_t wi)
         sc.son[cur_trk] |= (uint16_t)(1u << ui.cursor);
     }
     sc_dirty = 1;
-    if (ui.adv || rec_mode)                  /* the setting (always while REC is armed): move on after a write */
+    if ((ui.adv || rec_mode) && seq_count(cur_trk))   /* the setting (always while REC is armed): move on after a write, round the pattern */
         ui.cursor = (uint8_t)((ui.cursor + 1u) % seq_count(cur_trk));
+    ui.redraw = 1;
 }
 
 /* SAV page 2: the letter under the position (e < 0 back, > 0 forward, or 0 with `set`: a space) */
@@ -782,7 +785,9 @@ static void input(void)
             black_key(bi, (pressed & bit) != 0u);
             continue;
         }
-        if (scale_mode && wi < 16u && ui.page == PG_SEQ && ui.sub[PG_SEQ] == 2u && sc.tp[cur_trk][TP_SMODE]) {
+        if (rec_mode == 2u && scale_mode && wi < 16u && sc.tp[cur_trk][TP_SMODE] && (pressed & bit))
+            note_enter(wi);                  /* REC STEP: a key press writes at the cursor and moves on, on any page, playing or not (the key sounds as usual) */
+        else if (scale_mode && wi < 16u && ui.page == PG_SEQ && ui.sub[PG_SEQ] == 2u && sc.tp[cur_trk][TP_SMODE] && rec_mode != 2u) {
             /* the pattern page: a tap writes the key's note at the cursor (K1 moves the cursor); a key held with K1 / K2
              * turned sets that step's or hit's note and condition; held for 300 ms and let go, it turns that step on or
              * off (a hit into a rest and back). The key sounds as usual. */
