@@ -1277,7 +1277,7 @@ middle:
     cv_begin(240, 34, C_BLACK);
     cv_text(8, 2, &FONT_XS, playing ? "PLAY" : "STOP", playing ? C_HI : C_DIM);
     cv_text(54, 2, &FONT_XS, "SCALE", scale_mode ? C_HI : C_DIM);
-    cv_text(104, 2, &FONT_XS, "LATCH", latch ? C_HI : C_DIM);
+    cv_text(104, 2, &FONT_XS, "LATCH", trk_latch[cur_trk] ? C_HI : C_DIM);
     t[0] = 0;
     text_cat(t, NOTE_NAME[sc.gp[GP_KEY] % 12u]);
     text_cat(t, " ");

@@ -16,7 +16,7 @@
 #include "abyssmael.h"
 
 
-static volatile uint8_t scale_mode = 1, latch;
+static volatile uint8_t scale_mode = 1;
 static volatile uint8_t tag_drawn;   /* the build tag was drawn on GLO page 4 (a host test checks it: do not take the build off that page) */   /* the UI's modes (the render reads neither) */
 
 #include "scene.c"

@@ -7,7 +7,6 @@ static struct {
     uint32_t msg_until;
     uint32_t keys, btn;
     uint8_t page, sub[NPG];              /* the page shown, and each button's page */
-    uint8_t latched[NKEYS];
     uint8_t prev_page, mix_mode;         /* the page MIX came from; MIX's black keys: 0 mute, 1 solo */
     uint32_t mix_at;                     /* when the MIX key went down (held long: MIX only while held) */
     uint8_t wk1;                         /* the pattern page's white key down, plus one */
@@ -369,7 +368,7 @@ static uint32_t slot(uint32_t bi, uint32_t *arg, const char **lbl, uint32_t *lit
     {
         if (c == 2u) { *lbl = "LIVE"; *lit = rec_mode == 1u; return S_RECL; }
         if (c == 3u) { *lbl = "STEP"; *lit = rec_mode == 2u; return S_RECS; }
-        return c < 2u ? (*lbl = c ? "LTC" : "PLY", *lit = c ? latch : playing, c ? S_LATCH : S_PLAY) : S_NONE;
+        return c < 2u ? (*lbl = c ? "LTC" : "PLY", *lit = c ? trk_latch[cur_trk] : playing, c ? S_LATCH : S_PLAY) : S_NONE;
     }
     if (pg == PG_MIX) {
         static const char *const ML[5] = {"SEL", "MUTE", "SOLO", "CLRM", "CLRS"};
@@ -525,17 +524,10 @@ static void rec_set(uint32_t m)
         app_say("REC LIVE", playing ? "PLAY KEYS" : "PRESS PLAY");
     }
 }
-static void latch_toggle(void)
+static void latch_toggle(void)          /* this track's latch (seq.c holds and releases the notes) */
 {
-    uint32_t i;
-    latch = !latch;
-    if (!latch)
-        for (i = 0; i < NKEYS; i++)
-            if (ui.latched[i]) {
-                ui.latched[i] = 0;
-                key_event(cur_trk, ui.knote[i], 0, 0);
-            }
-    app_say("LATCH", latch ? "ON" : "OFF");
+    trk_latch[cur_trk] = !trk_latch[cur_trk];
+    app_say("LATCH", trk_latch[cur_trk] ? "ON" : "OFF");
 }
 static void page_browse(int32_t e)       /* the PRESET encoder: the pages of the button you are on (on SAV page 1: the list) */
 {
@@ -819,17 +811,10 @@ static void input(void)
         }
         if (pressed & bit) {
             int32_t note = scale_mode ? scale_key_note(wi) + 12 * ((int32_t)ui.oct - 3) : 53 + (int32_t)k + 12 * ((int32_t)ui.oct - 3);
-            if (latch && ui.latched[k]) {    /* latched: a second press lets it go */
-                ui.latched[k] = 0;
-                key_event(cur_trk, ui.knote[k], 0, 0);
-                continue;
-            }
             ui.knote[k] = note;
             key_event(cur_trk, note, 100, 1);
             plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)note << 16 | 100u << 24, TO_USB);
-            if (latch)
-                ui.latched[k] = 1;
-        } else if (!(latch && ui.latched[k])) {
+        } else {
             key_event(cur_trk, ui.knote[k], 0, 0);
             plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)ui.knote[k] << 16, TO_USB);
         }
@@ -945,11 +930,11 @@ static void input(void)
     ui.btn = btn;
     {   /* the lights: the page's button, PLAY, SEL, REC, SAVE; in scale mode the black keys show the track, page,
          * mute and solo, and the white keys glow */
-        uint32_t lb = btn | (PG_BTN[ui.page] < NB ? 1u << PG_BTN[ui.page] : 0u), lk = keys, dk = 0, latched = 0;
+        uint32_t lb = btn | (PG_BTN[ui.page] < NB ? 1u << PG_BTN[ui.page] : 0u), lk = keys, dk = 0;
         lb |= playing ? LED_PLAY_GREEN : 1u << B_PLAY;     /* PLAY: green while playing, red when stopped */
         if (scale_mode)
             lb |= 1u << B_SEL;
-        if (latch || rec_mode)
+        if (trk_latch[cur_trk] || rec_mode)
             lb |= 1u << B_REC;
         if (sc_dirty)
             lb |= 1u << B_SAVE;
@@ -968,9 +953,6 @@ static void input(void)
             }
             lb |= lit;
         }
-        for (k = 0; k < NKEYS; k++)
-            latched |= (uint32_t)ui.latched[k] << k;
-        lk |= latched;
         if (rec_dirty) { sc_dirty = 1; rec_dirty = 0; }
         if (scale_mode) {
             uint32_t len = SCALE_LEN[sc.gp[GP_SCALE]];
