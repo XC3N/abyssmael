@@ -21,6 +21,7 @@ static volatile uint8_t tag_drawn;   /* the build tag was drawn on GLO page 4 (a
 
 #include "scene.c"
 #include "ui.c"
+#include "qr.c"
 #include "display.c"
 
 void app_init(void)

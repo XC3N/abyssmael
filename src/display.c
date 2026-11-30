@@ -1058,8 +1058,40 @@ static void home_scene(void)
     }
 }
 
+/* SAV page 3: the whole screen is the scene's QR code (dark modules on white, 3 to 4 px a module), no header or footer */
+static void qr_screen(void)
+{
+    uint32_t side = qr_build(), strip, s, ox, mx, my;
+    for (strip = 0; strip < 2u; strip++) {
+        int32_t y0 = (int32_t)strip * 120;
+        cv_begin(240, 120, RGB(255, 255, 255));
+        if (!side) {
+            cv_text(120 - text_w(&FONT_S, "TOO BIG FOR A QR") / 2, 40, &FONT_S, "TOO BIG FOR A QR", C_BLACK);
+        } else {
+            s = 240u / (side + 2u);
+            ox = (240u - side * s) / 2u;
+            for (my = 0; my < side; my++) {
+                int32_t ys = (int32_t)(ox + my * s) - y0, ya = ys < 0 ? 0 : ys, yb = ys + (int32_t)s > 120 ? 120 : ys + (int32_t)s;
+                if (yb <= ya)
+                    continue;
+                for (mx = 0; mx < side; mx++)
+                    if (qr_get(qr_m, mx, my))
+                        cv_rect((int32_t)(ox + mx * s), ya, (int32_t)s, yb - ya, C_BLACK);
+            }
+        }
+        cv_blit(0, (uint32_t)y0);
+    }
+}
+
 static void draw(void)
 {
+    if (ui.page == PG_SAV && ui.sub[PG_SAV] == 2u) {   /* the QR owns the screen: drawn once when the page opens */
+        if (qr_stale) {
+            qr_stale = 0;
+            qr_screen();
+        }
+        return;
+    }
     /* the tonal voices (1-3) warm, the background voices (4, 5) cool */
     static const uint16_t TCOL[NTRK] = {RGB(76, 224, 210), RGB(34, 170, 161), RGB(140, 215, 170), RGB(170, 90, 185),
                                         RGB(120, 60, 150)};

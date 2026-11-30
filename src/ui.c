@@ -287,6 +287,7 @@ static uint32_t pg_n(uint32_t pg)
 {
     return pg == PG_EDIT ? 3u : PG_N[pg];
 }
+static uint8_t qr_stale;                 /* the SAV page 3 (the scene as a QR) has to be built and drawn */
 static void page_open(uint32_t pg, int sub)
 {
     char t[24];
@@ -298,6 +299,8 @@ static void page_open(uint32_t pg, int sub)
         ui.proj = am_store.cur < NLIST ? am_store.cur : (uint8_t)NFACT;
     ui.page = (uint8_t)pg;
     ui.sub[pg] = (uint8_t)sub;
+    if (pg == PG_SAV && sub == 2)
+        qr_stale = 1;
     t[0] = 0;
     text_cat(t, PG_NAME[pg]);
     if (pg_n(pg) > 1u) {

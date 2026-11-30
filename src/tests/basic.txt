@@ -341,6 +341,10 @@ spin K2 3
 wait 40
 shot sav_name.png
 tap SAVE
+wait 100
+expect page 102
+shot sav_qr.png
+tap SAVE
 wait 40
 expect page 100
 expect proj 4
