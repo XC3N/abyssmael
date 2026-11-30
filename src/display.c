@@ -33,11 +33,22 @@ static uint16_t hit_colour(uint32_t h, uint32_t n)
     return RGB(c[0], c[1], c[2]);
 }
 
+static uint32_t seq_head_cur(void)       /* the step the sequencer is on, as the pattern page shows it */
+{
+    const uint8_t *p = sc.tp[cur_trk];
+    uint32_t mode = p[TP_SMODE], len = mode == 1u ? p[TP_ELEN] : mode == 2u ? p[TP_SLEN] : p[TP_STEPS];
+    return mode ? seq_cur[cur_trk] : (mo[cur_trk].pos + len - 1u) % len;
+}
+static uint32_t seq_drawn = 0xFFu;      /* the step the last frame showed */
+static uint32_t seq_head_moved(void)     /* the step changed since the last frame: draw now, not on the next 100 ms tick */
+{
+    return ui.page == PG_SEQ && ui.sub[PG_SEQ] == 2u && playing && seq_head_cur() != seq_drawn;
+}
 static uint32_t pic_moves(void)         /* the pictures that move by themselves: the bell METAL, and the warp-field ones */
 {
     uint32_t inst = sc.tp[cur_trk][TP_INST];
-    if (ui.page == PG_SEQ && ui.sub[PG_SEQ] == 2u)     /* the pattern's playhead glides */
-        return playing;
+    if (ui.page == PG_SEQ && ui.sub[PG_SEQ] == 2u)     /* the pattern's playhead: redrawn when the step changes (see seq_head_moved) */
+        return 0;
     if (ui.page != PG_EDIT)
         return 0;
     return ui.sub[PG_EDIT] == 0u && inst == I_BELL ? 1u : (inst == I_TEXTURE && ui.sub[PG_EDIT] < 2u) || (inst == I_DRONE && ui.sub[PG_EDIT] == 1u);
@@ -1037,7 +1048,8 @@ middle:
         const uint8_t *p = sc.tp[cur_trk];
         uint32_t mode = p[TP_SMODE], len = mode == 1u ? p[TP_ELEN] : mode == 2u ? p[TP_SLEN] : p[TP_STEPS];
         int32_t oct = INST_OCT[p[TP_INST]] + (int32_t)p[TP_OCT] - 3;
-        uint32_t cur = mode ? seq_cur[cur_trk] : (mo[cur_trk].pos + len - 1u) % len;
+        uint32_t cur = seq_head_cur();
+        seq_drawn = cur;
         {   /* the new style: an indigo ground, active cells glow, the one playing is white */
             int32_t gy;
             for (gy = 0; gy < 100; gy++)
@@ -1067,6 +1079,8 @@ middle:
             if (act && deg >= 0)
                 glow_at(x + 6, 16, 12, ACC2, k == cur && playing ? 230u : 110u);
             cv_rect(x, 6, 12, 20, c);
+            if (k == cur && playing)                       /* the step playing: it moves the moment the sequencer steps */
+                cv_rect(x, 0, 12, 4, C_WHITE);
             if ((mode == 1u && h >= 0 && h == (int32_t)ui.cursor) || (mode == 2u && k == ui.cursor))
                 cv_rect(x - 1, 28, 14, 3, C_WHITE);          /* where the next note goes */
             if ((mode == 2u && sc.cd[cur_trk][k]) || (mode == 1u && h >= 0 && sc.cd[cur_trk][h]))
@@ -1080,23 +1094,6 @@ middle:
                 hh = (deg + 1) * 3;
                 cv_rect(x + 3, 94 - hh, 6, hh, act ? ACC3 : PAL3);
             }
-        }
-        if (playing) {   /* the playhead: it glides from the last step to this one over the time that step took (it snaps on a jump or a wrap) */
-            static uint32_t ph_cur, ph_prev, ph_t0, ph_dur = 500u;
-            uint32_t now = plat_ms(), el;
-            int32_t xp;
-            if (cur != ph_cur) {
-                uint32_t d = now - ph_t0;
-                ph_dur = d < 40u ? 40u : d > 2000u ? 2000u : d;
-                ph_prev = cur == ph_cur + 1u ? ph_cur : cur;
-                ph_cur = cur;
-                ph_t0 = now;
-            }
-            el = now - ph_t0;
-            if (el > ph_dur)
-                el = ph_dur;
-            xp = 8 + (int32_t)ph_prev * 14 + ((int32_t)ph_cur - (int32_t)ph_prev) * 14 * (int32_t)el / (int32_t)ph_dur;
-            cv_rect(xp, 0, 12, 4, C_WHITE);
         }
         for (k = 0; k < 4u; k++) {
             uint32_t ref = page_ref(PG_SEQ, 2, k);
