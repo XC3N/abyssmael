@@ -181,7 +181,7 @@ static void disc_at(int32_t cx, int32_t cy, int32_t rad, uint16_t col)
 static void bell_metal(const uint8_t *p)
 {
     uint32_t ratio = p[TP_P0], idx = p[TP_P1], dec = p[TP_P2], beat = p[TP_P3];
-    uint32_t now = plat_ms(), act = trk_active[cur_trk], n = 3u + idx * 8u / 100u, gap3 = 3u * (5u + ratio * 8u / 100u), i, y, x, t, drift3, en, ph;
+    uint32_t now = plat_ms(), act = trk_active[cur_trk], n = 3u + idx * 8u / 100u, gap3 = 3u * (5u + ratio * 8u / 100u), i, y, x, t, drift3, en;
     uint8_t lut[256];
     int32_t cxa, cya, cxb, cyb, sep, two = beat >= 4u;
     d3_init();
@@ -193,7 +193,6 @@ static void bell_metal(const uint8_t *p)
     if (t > 12000u)
         t = 12000u;
     drift3 = (t * (6u + ratio * 12u / 100u) / 1000u) % gap3;
-    ph = (t * (10u + beat * 30u / 100u) / 1000u) % 96u;
     bell_last = (uint8_t)act;
     bell_ring = (uint8_t)(bell_ring - (uint32_t)bell_ring * (4u + dec * 16u / 100u) / 256u);
     en = 64u + (uint32_t)bell_ring * 191u / 255u;       /* the rings' energy 64..255 */
@@ -221,10 +220,10 @@ static void bell_metal(const uint8_t *p)
         lut[i] = (uint8_t)(v + g > 255u ? 255u : v + g);
     }
     sep = (int32_t)beat * 14 / 100 * (int32_t)bell_ring / 255;   /* the two bells part while it rings, and come together as it fades */
-    cxa = 120 - sep * (int32_t)(two) * SIN96[(ph + 72u) % 96u] / 100;
-    cya = 50 - sep * (int32_t)two * SIN96[(ph * 13u / 10u) % 96u] * 35 / 10000;
-    cxb = 120 + sep * (int32_t)two * SIN96[(ph + 72u) % 96u] / 100;
-    cyb = 50 + sep * (int32_t)two * SIN96[(ph * 13u / 10u) % 96u] * 35 / 10000;
+    cxa = 120 - sep * two;                    /* detune: the two bells part sideways only */
+    cya = 50;
+    cxb = 120 + sep * two;
+    cyb = 50;
     for (y = 0; y < 100u; y++) {
         uint16_t gc = mixc(GND_A, GND_B, y);      /* the ground fades from indigo to blue-teal going down */
         uint32_t gr = gc >> 11, gg = (gc >> 5) & 63u, gb = gc & 31u;
