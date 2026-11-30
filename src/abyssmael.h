@@ -243,6 +243,8 @@ extern volatile uint8_t prof_pct[5], prof_max[5];   /* [4]: the whole app_render
 extern voice_t vc[NVOICE];
 extern motif_t mo[NTRK];
 extern volatile uint8_t trk_latch[NTRK];           /* each track's latch (the UI writes it): keys stay held, with the arp the chord stays until a new one is played */
+extern volatile int8_t key_req;                    /* a key (0-11) asked for by key_request and not yet applied, else -1 */
+void key_request(uint32_t key, uint32_t now);      /* SEL and the keys: change the root at the next bar (now = 0) or at once (now = 1) */
 extern volatile uint8_t rec_mode;                  /* REC: 0 off, 1 LIVE (seq.c writes played keys into the pattern), 2 STEP (the UI's cursor entry); the UI writes it */
 extern volatile uint8_t rec_dirty;                 /* seq.c wrote the scene in LIVE REC: the UI marks the scene changed and clears it */
 extern volatile uint32_t seq_step_n[NTRK];          /* each track's pattern steps run so far: the UI can tell a step was missed between two frames */

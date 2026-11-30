@@ -16,6 +16,7 @@ static struct {
     int8_t hold_step;                    /* SEQ 3, STEP: the white key held (K1 sets its note), -1 none */
     uint8_t hold_turned;
     int32_t knote[NKEYS];                /* the note each key started (so a key's note off finds it) */
+    uint32_t selk;                       /* the keys pressed as a root with SEL held, until they are let go */
     uint8_t redraw, mid_only;            /* mid_only: the redraw is an animation frame (no header or footer) */
     uint8_t cpu_max, cpu_avg;            /* BUILD AND CPU page: the highest load seen, and a slow average */
     uint8_t pk[5];                       /* ... and the highest of each stage (S, B, V, F, R): held until K1 is turned */
@@ -781,6 +782,19 @@ static void input(void)
         for (j = 0; j < 11u; j++)
             if (BK[j] == k)
                 bi = j;
+        if ((btn & (1u << B_SEL)) && (pressed & bit)) {   /* SEL held: the key is the new root, at the next bar (at once when stopped); it does not sound */
+            uint32_t pc = (5u + k) % 12u;      /* the keys run chromatically from F (note 53) */
+            key_request(pc, 0);
+            ui.selk |= bit;
+            app_say("ROOT", NOTE_NAME[pc]);
+            ui.redraw = 1;
+            continue;
+        }
+        if (ui.selk & bit) {                 /* the release of a root key: nothing sounded */
+            if (released & bit)
+                ui.selk &= ~bit;
+            continue;
+        }
         if (scale_mode && bi < 11u) {        /* the black keys: the screen's submenus */
             black_key(bi, (pressed & bit) != 0u);
             continue;

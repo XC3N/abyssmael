@@ -586,6 +586,24 @@ static void latch_release(uint32_t t)
     held_clear_keys(t);
 }
 
+/* the key changed from outside (SEL and the keys, later a SEL sequencer): at the next bar if it is playing, at once if not */
+volatile int8_t key_req = -1;
+volatile uint8_t key_req_now;
+void key_request(uint32_t key, uint32_t now)
+{
+    key_req_now = (uint8_t)now;
+    key_req = (int8_t)(key % 12u);
+}
+static uint32_t key_apply(uint32_t bar)
+{
+    int32_t k = key_req;
+    if (k < 0 || (!bar && playing && !key_req_now))
+        return 0;
+    sc.gp[GP_KEY] = (uint8_t)k;
+    key_req = -1;
+    return 1;
+}
+
 static void drift_bar(void)
 {
     static const int8_t STEP[4] = {7, 5, 2, 0};
@@ -649,6 +667,7 @@ void seq_block(uint32_t n)
     }
     was_playing = playing;
     bar_tick = 0;
+    key_apply(0u);                                 /* a key asked for while stopped, or to change at once */
     /* the clock: sixteenths, swung */
     clk_left -= (float)n;
     while (clk_left <= 0.0f) {
@@ -658,7 +677,8 @@ void seq_block(uint32_t n)
             arp_step(t, tick_s);
         }
         if (clk_tick % 16u == 0u) {
-            drift_bar();
+            if (!key_apply(1u))
+                drift_bar();
             bar_tick = 1;
         }
         clk_left += tick_s * SR * (clk_tick & 1u ? 1.0f - sw : 1.0f + sw);

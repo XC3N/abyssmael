@@ -422,6 +422,15 @@ wait 40
 tapkey b8
 wait 40
 
+# SEL held + a key: that key is the new root, at the next bar; it does not sound
+press SEL
+wait 40
+tapkey w0
+wait 40
+release SEL
+wait 5000
+expect key 5
+
 # the delay page: K1 is TIME (ms) when FREE, the note when SYNC; black keys STR DOT TRI SYNC FREE; the scene's tempo is 70
 tap FX
 wait 40
