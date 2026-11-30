@@ -274,7 +274,9 @@ static void track_block(uint32_t t, uint32_t n)
     b->fdec_k = fm_expf(-6.9f * (float)n / (time_s(p[TP_FDEC]) * SR));
     b->fsus = pct(p[TP_FSUS]);
     b->frel_k = fm_expf(-6.9f * (float)n / (time_s(p[TP_FREL]) * SR));
-    b->pitch_mod = b->cut_mod = b->lvl_mod = b->pan_mod = b->pa_mod = b->pb_mod = 0.0f;
+    b->pitch_mod = b->cut_mod = b->lvl_mod = b->pan_mod = 0.0f;
+    for (j = 0; j < 8u; j++)
+        b->pm[j] = 0.0f;
     for (j = 0; j < 2u; j++) {
         float rate = 0.01f * fm_exp2f(pct(p[TP_L1RATE + 4 * j]) * 10.0f);   /* 0.01 .. 10 Hz */
         float d = pct(p[TP_L1DEP + 4 * j]);
@@ -285,14 +287,13 @@ static void track_block(uint32_t t, uint32_t n)
         case 1: b->cut_mod += lf * 3.0f; break;        /* +-3 octaves */
         case 2: b->lvl_mod += lf * 0.5f; break;
         case 3: b->pan_mod += lf * 0.8f; break;
-        case 4: b->pa_mod += lf * 0.5f; break;
-        default: b->pb_mod += lf * 0.5f; break;
+        default: b->pm[(p[TP_L1TGT + 4 * j] - 4u) & 7u] += lf * 0.5f; break;   /* one of the instrument's eight values */
         }
     }
     for (i = 0; i < 8u; i++)
         b->p[i] = pct(p[TP_P0 + i]);
-    b->p[0] = fm_clampf(b->p[0] + b->pa_mod, 0.0f, 1.0f);
-    b->p[4] = fm_clampf(b->p[4] + b->pb_mod, 0.0f, 1.0f);
+    for (i = 0; i < 8u; i++)
+        b->p[i] = fm_clampf(b->p[i] + b->pm[i], 0.0f, 1.0f);
     cut = 4.9f + pct(p[TP_CUT]) * 9.3f - dark * 3.5f + b->cut_mod;   /* log2 Hz: 30 Hz .. 19 kHz */
     b->cut_oct = cut;
     b->fenv = pct(p[TP_FENV]) * 7.0f;
