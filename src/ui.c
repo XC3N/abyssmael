@@ -918,6 +918,8 @@ static void input(void)
                 ui.redraw = 1;
                 continue;
             }
+            if (ui.page == PG_ARP && ui.sub[PG_ARP] == 2u && cur_trk >= 3u)   /* REVENANT is for tracks 1-3 */
+                continue;
             ref_turn(page_ref(ui.page, ui.sub[ui.page], k), e);
         }
     if (ui.sub[PG_EDIT] >= pg_n(PG_EDIT))

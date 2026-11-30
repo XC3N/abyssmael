@@ -164,13 +164,13 @@ static const pdesc_t GPD[NGP] = {
 enum { PG_HOME, PG_EDIT, PG_ENV, PG_LFO, PG_SEQ, PG_ARP, PG_FX, PG_GLO, PG_MIX, PG_SCALE, PG_SAV, NPG };
 static const char *const PG_NAME[NPG] = {"HOME", "EDIT", "ENV", "LFO", "SEQ", "ARP", "FX", "GLO", "MIX", "SCALE", "SAV"};
 static const uint8_t PG_BTN[NPG] = {B_HOME, B_EDIT, B_ENV, B_LFO, B_SEQ, B_ARP, B_FX, B_GLO, 0xFFu, B_SEL, B_SAVE};   /* MIX: a black key */
-static const uint8_t PG_N[NPG] = {2, 2, 2, 2, 3, 2, 3, 4, 1, 2, 2};   /* GLO's fourth page is on black key 4 (BUILD AND CPU) */
+static const uint8_t PG_N[NPG] = {2, 2, 2, 2, 3, 3, 3, 4, 1, 2, 2};   /* GLO's fourth page is on black key 4 (BUILD AND CPU) */
 static const char *const PG_TITLE[NPG][4] = {
     {"HOME", "SESSION"}, {"SOUND A", "SOUND B", "FILTER"}, {"AMP ENVELOPE", "FILTER"}, {"LFO 1", "LFO 2"}, {"SEQUENCER", "", "PATTERN"},
-    {"ARPEGGIO", "ARP SOURCE"}, {"TRACK MIX", "DELAY", "SHIMMER REVERB"}, {"KEY AND TIME", "DRIFT", "AGE", "NOW (PEAK) K1 CLEARS"}, {"MUTE AND SOLO"}, {"KEY, SCALE, KEYS", "NOTE ENTRY"}, {"PROJECTS", "NAME"}};
+    {"ARPEGGIO", "ARP SOURCE", "REVENANT"}, {"TRACK MIX", "DELAY", "SHIMMER REVERB"}, {"KEY AND TIME", "DRIFT", "AGE", "NOW (PEAK) K1 CLEARS"}, {"MUTE AND SOLO"}, {"KEY, SCALE, KEYS", "NOTE ENTRY"}, {"PROJECTS", "NAME"}};
 /* the pages' short names, for the black keys */
 static const char *const PG_SHORT[NPG][4] = {
-    {""}, {"SND A", "SND B"}, {"AMP", "FILT"}, {"LFO1", "LFO2"}, {"SEQ", "", "PATT"}, {"ARP", "SRC"}, {"MIX", "DELAY", "VERB"},
+    {""}, {"SND A", "SND B"}, {"AMP", "FILT"}, {"LFO1", "LFO2"}, {"SEQ", "", "PATT"}, {"ARP", "SRC", "REV"}, {"MIX", "DELAY", "VERB"},
     {"KEY", "DRIFT", "AGE", "INFO"}, {""}, {"SCALE", "ENTRY"}, {"LOAD", "NAME"}};
 static const uint8_t PG_REF[NPG][4][4] = {
     {{G(GP_DARK), G(GP_ACT), G(GP_SPACE), TP_LEVEL}, {G(GP_SLEEP), G(GP_TEMPO), G(GP_SWING), G(GP_DRIFT)}},
@@ -178,7 +178,8 @@ static const uint8_t PG_REF[NPG][4][4] = {
     {{TP_ATK, TP_DEC, TP_SUS, TP_REL}, {TP_CUT, TP_RES, TP_FENV, TP_KEYT}},
     {{TP_L1RATE, TP_L1DEP, TP_L1SHP, TP_L1TGT}, {TP_L2RATE, TP_L2DEP, TP_L2SHP, TP_L2TGT}},
     {{TP_RATE, TP_GATE, TP_OCT, TP_ACCENT}, {0}, {0}},   /* SEQ 2 and 3: the mode's (seq_ref) */
-    {{TP_ARPON, TP_ARPRATE, TP_ARPPAT, TP_ARPGATE}, {TP_ARPSRC, TP_ARPON, TP_LEVEL, TP_PAN}},
+    {{TP_ARPON, TP_ARPRATE, TP_ARPPAT, TP_ARPGATE}, {TP_ARPSRC, TP_ARPON, TP_LEVEL, TP_RVHAUNT},   /* HAUNT (REVENANT's ageing) sits in the duplicate PAN slot */
+     {TP_RVAMT, TP_RVLAG, TP_RVWARP, TP_RVLOOSE}},   /* page 3: REVENANT, tracks 1-3 only */
     {{TP_LEVEL, TP_PAN, TP_DSEND, TP_RSEND}, {G(GP_DTIME), G(GP_DFB), G(GP_DTONE), G(GP_DMIX)},
      {G(GP_RSIZE), G(GP_RDAMP), G(GP_RSHIM), G(GP_RMIX)}},
     {{G(GP_KEY), G(GP_SCALE), G(GP_TEMPO), G(GP_SWING)}, {G(GP_DRIFT), G(GP_MOVE), G(GP_TUNE), G(GP_THEME)},

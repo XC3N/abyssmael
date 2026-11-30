@@ -175,6 +175,19 @@ spin K1 2
 wait 40
 expect arpsrc 2
 shot arp_src.png
+# ARP 3: REVENANT (tracks 1-3), greyed on the background tracks
+tap ARP
+wait 40
+expect page 52
+spin K1 5
+wait 40
+shot arp_revenant.png
+tapkey b4
+wait 40
+expect track 4
+shot arp_revenant_off.png
+tapkey b1
+wait 40
 tap SEQ
 wait 40
 expect page 42

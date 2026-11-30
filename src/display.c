@@ -33,9 +33,22 @@ static uint16_t hit_colour(uint32_t h, uint32_t n)
     return RGB(c[0], c[1], c[2]);
 }
 
+static uint32_t seq_head_cur(void)       /* the step the sequencer is on, as the pattern page shows it */
+{
+    const uint8_t *p = sc.tp[cur_trk];
+    uint32_t mode = p[TP_SMODE], len = mode == 1u ? p[TP_ELEN] : mode == 2u ? p[TP_SLEN] : p[TP_STEPS];
+    return mode ? seq_cur[cur_trk] : (mo[cur_trk].pos + len - 1u) % len;
+}
+static uint32_t seq_drawn = 0xFFu;      /* the step the last frame showed */
+static uint32_t seq_head_moved(void)     /* the step changed since the last frame: draw now, not on the next 100 ms tick */
+{
+    return ui.page == PG_SEQ && ui.sub[PG_SEQ] == 2u && playing && seq_head_cur() != seq_drawn;
+}
 static uint32_t pic_moves(void)         /* the pictures that move by themselves: the bell METAL, and the warp-field ones */
 {
     uint32_t inst = sc.tp[cur_trk][TP_INST];
+    if (ui.page == PG_SEQ && ui.sub[PG_SEQ] == 2u)     /* the pattern's playhead: redrawn when the step changes (see seq_head_moved) */
+        return 0;
     if (ui.page != PG_EDIT)
         return 0;
     return ui.sub[PG_EDIT] == 0u && inst == I_BELL ? 1u : (inst == I_TEXTURE && ui.sub[PG_EDIT] < 2u) || (inst == I_DRONE && ui.sub[PG_EDIT] == 1u);
@@ -89,6 +102,7 @@ static void env_curve(uint8_t *pt, uint32_t a, uint32_t dc, uint32_t s, uint32_t
  * into two centres that circle slowly; the rings drift outward and brighten when the bell is struck. */
 static uint8_t d3_tab[4097];                 /* 3 x the distance (in pixels), for a squared distance 0..4096 */
 static uint8_t d3_ready, bell_ring, bell_last;
+static uint32_t bell_t0;                /* when the bell was last struck: the picture moves from that moment, not with the clock */
 /* a value in the big type, in the smaller one when it would run into the next column (FREE, 1/8., names) */
 static void big_value(int32_t cx, const char *t)   /* centred on cx, the biggest font that fits a 56 px segment */
 {
@@ -167,14 +181,19 @@ static void disc_at(int32_t cx, int32_t cy, int32_t rad, uint16_t col)
 static void bell_metal(const uint8_t *p)
 {
     uint32_t ratio = p[TP_P0], idx = p[TP_P1], dec = p[TP_P2], beat = p[TP_P3];
-    uint32_t t = plat_ms(), act = trk_active[cur_trk], n = 3u + idx * 8u / 100u, gap3 = 3u * (5u + ratio * 8u / 100u), i, y, x;
-    uint32_t drift3 = (t * (6u + ratio * 12u / 100u) / 1000u) % gap3, en;
+    uint32_t now = plat_ms(), act = trk_active[cur_trk], n = 3u + idx * 8u / 100u, gap3 = 3u * (5u + ratio * 8u / 100u), i, y, x, t, drift3, en, ph;
     uint8_t lut[256];
-    int32_t cxa, cya, cxb, cyb, sep = (int32_t)beat * 14 / 100, two = beat >= 4u;
-    uint32_t ph = ((t & 0x3FFFFu) * (40u + beat * 240u / 100u)) / 6545u;
+    int32_t cxa, cya, cxb, cyb, sep, two = beat >= 4u;
     d3_init();
-    if (act > bell_last)                      /* a note began on this track: the bell is struck */
+    if (act > bell_last) {                    /* a note began on this track: the bell is struck */
         bell_ring = 255;
+        bell_t0 = now;
+    }
+    t = now - bell_t0;                        /* ms since the strike: the rings spread out once and fade, then the picture rests */
+    if (t > 12000u)
+        t = 12000u;
+    drift3 = (t * (6u + ratio * 12u / 100u) / 1000u) % gap3;
+    ph = (t * (10u + beat * 30u / 100u) / 1000u) % 96u;
     bell_last = (uint8_t)act;
     bell_ring = (uint8_t)(bell_ring - (uint32_t)bell_ring * (4u + dec * 16u / 100u) / 256u);
     en = 64u + (uint32_t)bell_ring * 191u / 255u;       /* the rings' energy 64..255 */
@@ -201,6 +220,7 @@ static void bell_metal(const uint8_t *p)
         g = g * g / 255u * (60u + (uint32_t)bell_ring * 80u / 255u) / 255u;
         lut[i] = (uint8_t)(v + g > 255u ? 255u : v + g);
     }
+    sep = (int32_t)beat * 14 / 100 * (int32_t)bell_ring / 255;   /* the two bells part while it rings, and come together as it fades */
     cxa = 120 - sep * (int32_t)(two) * SIN96[(ph + 72u) % 96u] / 100;
     cya = 50 - sep * (int32_t)two * SIN96[(ph * 13u / 10u) % 96u] * 35 / 10000;
     cxb = 120 + sep * (int32_t)two * SIN96[(ph + 72u) % 96u] / 100;
@@ -1028,7 +1048,8 @@ middle:
         const uint8_t *p = sc.tp[cur_trk];
         uint32_t mode = p[TP_SMODE], len = mode == 1u ? p[TP_ELEN] : mode == 2u ? p[TP_SLEN] : p[TP_STEPS];
         int32_t oct = INST_OCT[p[TP_INST]] + (int32_t)p[TP_OCT] - 3;
-        uint32_t cur = mode ? seq_cur[cur_trk] : (mo[cur_trk].pos + len - 1u) % len;
+        uint32_t cur = seq_head_cur();
+        seq_drawn = cur;
         {   /* the new style: an indigo ground, active cells glow, the one playing is white */
             int32_t gy;
             for (gy = 0; gy < 100; gy++)
@@ -1058,7 +1079,7 @@ middle:
             if (act && deg >= 0)
                 glow_at(x + 6, 16, 12, ACC2, k == cur && playing ? 230u : 110u);
             cv_rect(x, 6, 12, 20, c);
-            if (k == cur && playing)                       /* the step playing */
+            if (k == cur && playing)                       /* the step playing: it moves the moment the sequencer steps */
                 cv_rect(x, 0, 12, 4, C_WHITE);
             if ((mode == 1u && h >= 0 && h == (int32_t)ui.cursor) || (mode == 2u && k == ui.cursor))
                 cv_rect(x - 1, 28, 14, 3, C_WHITE);          /* where the next note goes */
@@ -1188,6 +1209,13 @@ middle:
             ref_text(ref, t);
             big_value(30 + (int32_t)k * 60, t);
         }
+    } else if (pg == PG_ARP && sub == 2u && cur_trk >= 3u) {   /* REVENANT is for the tonal tracks: greyed on the background ones */
+        int32_t gy;
+        for (gy = 0; gy < 100; gy++)
+            ground_row(gy, (uint32_t)gy);
+        cv_text(120 - text_w(&FONT_M, "TRACKS 1-3") / 2, 40, &FONT_M, "TRACKS 1-3", C_DIM);
+        for (k = 0; k < 4u; k++)
+            cv_text(30 + (int32_t)k * 60 - text_w(&FONT_XS, ref_name(page_ref(pg, sub, k))) / 2, 103, &FONT_XS, ref_name(page_ref(pg, sub, k)), C_DIM);
     } else {                                 /* the pages with no picture of their own: four glowing columns, one for each knob */
         int32_t gy;
         for (gy = 0; gy < 100; gy++)

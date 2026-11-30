@@ -130,6 +130,11 @@ void app_frame(void)
             ui.msg_until = 0;
         ui.redraw = 1;
     }
+    if (seq_head_moved()) {                  /* the pattern's playhead: the frame that follows each step, so it spends the same time on each */
+        if (!ui.redraw)
+            ui.mid_only = 1;
+        ui.redraw = 1;
+    }
     {   /* the bell's METAL page moves: redraw about 14 times a second */
         static uint32_t last_anim;
         if (pic_moves() && now - last_anim >= 100u) {
