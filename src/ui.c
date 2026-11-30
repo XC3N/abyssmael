@@ -370,7 +370,6 @@ static uint32_t slot(uint32_t bi, uint32_t *arg, const char **lbl, uint32_t *lit
     if (pg == PG_HOME)
     {
         if (c == 2u) { *lbl = "LIVE"; *lit = rec_mode == 1u; return S_RECL; }
-        if (c == 3u) { *lbl = "STEP"; *lit = rec_mode == 2u; return S_RECS; }
         return c < 2u ? (*lbl = c ? "LTC" : "PLY", *lit = c ? trk_latch[cur_trk] : playing, c ? S_LATCH : S_PLAY) : S_NONE;
     }
     if (pg == PG_MIX) {
@@ -422,7 +421,9 @@ static uint32_t slot(uint32_t bi, uint32_t *arg, const char **lbl, uint32_t *lit
         }
         *lbl = "RAND";
         return S_RAND;
-    case PG_ARP: *lbl = ARP_LBL[c]; *lit = c == 0u ? !p[TP_ARPON] : p[TP_ARPON] && p[TP_ARPPAT] == c - 1u; return S_ARP;
+    case PG_ARP:
+        if (c == 4u) { *lbl = "SREC"; *lit = rec_mode == 2u; return S_RECS; }   /* step recording (it was RAND, which stays on K3) */
+        *lbl = ARP_LBL[c]; *lit = c == 0u ? !p[TP_ARPON] : p[TP_ARPON] && p[TP_ARPPAT] == c - 1u; return S_ARP;
     case PG_FX:
         if (sub == 1u) {                     /* the delay: FREE or SYNC, and the feel of the note */
             static const char *const DL[5] = {"STR", "DOT", "TRI", "SYNC", "FREE"};
@@ -823,9 +824,9 @@ static void input(void)
             black_key(bi, (pressed & bit) != 0u);
             continue;
         }
-        if (rec_mode == 2u && scale_mode && wi < 16u && sc.tp[cur_trk][TP_SMODE] && (pressed & bit))
-            note_enter(wi);                  /* REC STEP: a key press writes at the cursor and moves on, on any page, playing or not (the key sounds as usual) */
-        else if (scale_mode && wi < 16u && ui.page == PG_SEQ && ui.sub[PG_SEQ] == 2u && sc.tp[cur_trk][TP_SMODE] && rec_mode != 2u) {
+        if (rec_mode == 2u && scale_mode && wi < 16u && sc.tp[cur_trk][TP_SMODE] && (pressed & bit) && ui.page == PG_SEQ)
+            note_enter(wi);                  /* REC STEP: a key press on the SEQ page writes at the cursor and moves on, playing or not (the key sounds as usual) */
+        else if (scale_mode && wi < 16u && ui.page == PG_SEQ && ui.sub[PG_SEQ] == 2u && sc.tp[cur_trk][TP_SMODE] && !(rec_mode == 2u && ui.page == PG_SEQ)) {
             /* the pattern page: notes are written only while REC STEP is on; a key held with K1 / K2
              * turned sets that step's or hit's note and condition; held for 300 ms and let go, it turns that step on or
              * off (a hit into a rest and back). The key sounds as usual. */

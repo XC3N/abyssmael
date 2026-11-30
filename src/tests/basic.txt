@@ -117,9 +117,9 @@ expect cursor 0
 tapkey w4
 wait 40
 expect hn0 0
-tap HOME
+tap ARP
 wait 40
-tapkey b8
+tapkey b9
 wait 40
 tapkey w4
 wait 40
@@ -128,9 +128,9 @@ expect cursor 1
 tapkey w7
 wait 40
 expect hn1 7
-tap HOME
+tap ARP
 wait 40
-tapkey b8
+tapkey b9
 wait 40
 tap SEQ
 wait 40
@@ -413,9 +413,9 @@ wait 40
 tapkey w9
 wait 40
 expect cursor 1
-tap HOME
+tap ARP
 wait 40
-tapkey b8
+tapkey b9
 wait 40
 tapkey w9
 wait 40
@@ -425,9 +425,14 @@ tapkey w3
 wait 40
 expect sn2 3
 expect cursor 3
-tap HOME
+tap FX
 wait 40
-tapkey b8
+tapkey w5
+wait 40
+expect cursor 3
+tap ARP
+wait 40
+tapkey b9
 wait 40
 # SEQ held: a bar fills, then the sequence is erased
 press SEQ
