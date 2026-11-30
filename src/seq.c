@@ -66,6 +66,8 @@ static int8_t seq_dir[NTRK] = {1, 1, 1, 1, 1};
 uint8_t eu_hits_now[NTRK], eu_rot_now[NTRK];
 volatile uint32_t seq_step_n[NTRK];
 volatile uint8_t rec_mode, rec_dirty;
+volatile uint8_t trk_latch[NTRK];        /* the UI's: each track's latch */
+static uint8_t lat_prev[NTRK], lat_bits[NTRK][16], keys_down[NTRK];   /* lat_bits: the notes latched (no arp); keys_down: keys physically down */
 static uint32_t step_tick[NTRK];         /* the clock tick a track's pattern last stepped on */
 static uint16_t seq_n[NTRK];             /* steps run since play started: pass = seq_n / length */
 static int8_t drift_h[NTRK], drift_r[NTRK];   /* EUCL DRIFT: how far the hits and rotation have wandered */
@@ -323,6 +325,18 @@ static void held_remove(uint32_t t, uint32_t note)
 }
 
 
+/* the arpeggio's list without the keys: only the sequencer's timed notes stay */
+static void held_clear_keys(uint32_t t)
+{
+    uint32_t i = 0;
+    while (i < held_n[t]) {
+        if (!hlife[t][i])
+            held_remove(t, held[t][i]);
+        else
+            i++;
+    }
+}
+
 /* REVENANT (tracks 1-3): the last 32 keys played live are remembered with their times and lengths (the clock's own ticks,
  * so bars line up). Now and then, on a bar, something is picked from the memory and replayed later as an echo: either a
  * short phrase (WINDOW low: 1 to 4 notes) or a whole window of 1 to 4 bars, silences included. Its timing is loosened
@@ -400,14 +414,15 @@ static void rv_add(uint32_t t, const rvev_t *e, float base, float rel)
         if (loose >= 75.0f)                               /* free: drifting and stretched */
             rel = rel * (1.0f + 0.12f * am_rnds()) + 0.5f * am_rnds() * (loose - 75.0f) * 0.04f;
     }
+    g = rv_degree(note * 100 + cents);                    /* always a note of the scale as it is now (the key may have drifted) */
     if (am_rndf() < pw) {                                 /* WARP: another note of the scale, now and then an octave away */
         static const int8_t MV[4] = {-2, -1, 1, 2};
-        g = rv_degree(note * 100 + cents) + MV[am_rnd() & 3u];
+        g += MV[am_rnd() & 3u];
         if (am_rndf() < pw * 0.15f)
             g += am_rnd() & 1u ? olen : -olen;
-        note = degree_note(g, 0);
-        cents = degree_cents(g, 0);
     }
+    note = degree_note(g, 0);
+    cents = degree_cents(g, 0);
     if (note < 12 || note > 115 || rv_qn[t] >= RV_QN)
         return;
     q = &rv_q[t][rv_qn[t]++];
@@ -530,16 +545,45 @@ static void key_play(const kev_t *e)
     if (e->on && rec_mode == 1u && playing)
         rec_key(t, e, 15.0f / (float)sc.gp[GP_TEMPO]);
     if (sc.tp[t][TP_ARPON] && sc.tp[t][TP_ARPSRC] != 1u) {   /* with the arpeggio, keys only add notes to its list */
-        if (e->on)
+        if (e->on) {
+            if (trk_latch[t] && !keys_down[t])      /* latched: the first key of a new chord drops the old one */
+                held_clear_keys(t);
+            if (keys_down[t] < 255u)
+                keys_down[t]++;
             held_add(t, e->note, e->cents, 0u);
-        else
-            held_remove(t, e->note);
+        } else {
+            if (keys_down[t])
+                keys_down[t]--;
+            if (!trk_latch[t])                      /* latched: the notes stay when the keys go up */
+                held_remove(t, e->note);
+        }
         return;
     }
-    if (e->on)
+    if (e->on) {
+        uint8_t *lb = &lat_bits[t][e->note >> 3];
+        if (trk_latch[t] && (*lb >> (e->note & 7u) & 1u)) {   /* latched and pressed again: let it go */
+            *lb = (uint8_t)(*lb & ~(1u << (e->note & 7u)));
+            voice_release_note(t, e->note);
+            return;
+        }
         voice_start_c(t, e->note, e->cents, (float)e->vel / 127.0f, -1);
-    else
+        if (trk_latch[t])
+            *lb = (uint8_t)(*lb | 1u << (e->note & 7u));
+    } else if (!(lat_bits[t][e->note >> 3] >> (e->note & 7u) & 1u)) {
         voice_release_note(t, e->note);
+    }
+}
+
+/* a track's latch turned off: everything it was holding goes */
+static void latch_release(uint32_t t)
+{
+    uint32_t n;
+    for (n = 0; n < 128u; n++)
+        if (lat_bits[t][n >> 3] >> (n & 7u) & 1u)
+            voice_release_note(t, (int32_t)n);
+    for (n = 0; n < 16u; n++)
+        lat_bits[t][n] = 0;
+    held_clear_keys(t);
 }
 
 static void drift_bar(void)
@@ -563,6 +607,11 @@ void seq_block(uint32_t n)
 {
     uint32_t t, bar_tick;
     float tick_s = 15.0f / (float)sc.gp[GP_TEMPO];
+    for (t = 0; t < NTRK; t++) {                   /* a latch turned off lets its notes go */
+        if (lat_prev[t] && !trk_latch[t])
+            latch_release(t);
+        lat_prev[t] = trk_latch[t];
+    }
     /* the keys and MIDI in */
     while (kq_r != kq_w) {
         key_play(&kq[kq_r & 31u]);
@@ -622,8 +671,13 @@ void seq_block(uint32_t n)
 void seq_panic(void)
 {
     uint32_t k;
-    for (k = 0; k < NTRK; k++)
+    for (k = 0; k < NTRK; k++) {
+        uint32_t j;
         held_n[k] = 0;
+        keys_down[k] = 0;
+        for (j = 0; j < 16u; j++)
+            lat_bits[k][j] = 0;
+    }
     for (k = 0; k < RV_TRK; k++)
         rv_qn[k] = 0;
 }
