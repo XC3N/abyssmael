@@ -1127,6 +1127,14 @@ middle:
             int_text((int32_t)ui.cpu_avg, c);
             text_cat(t, c);
             cv_text(8, 141, &FONT_S, t, C_GRAY);
+            {   /* the store: L what the boot's load returned (! = refused, started empty), W the last save (0 ok, -1 none yet), N saves */
+                char u[8];
+                t[0] = 0;
+                text_cat(t, "L"); int_text(st_load_rc, u); text_cat(t, u);
+                text_cat(t, st_load_bad ? "! W" : " W"); int_text(st_save_rc, u); text_cat(t, u);
+                text_cat(t, " N"); int_text(st_saves, u); text_cat(t, u);
+                cv_text(64, 146, &FONT_XS, t, C_GRAY);
+            }
             cv_text(232 - text_w(&FONT_XS, "TITLE FONT BY HYDRO74"), 146, &FONT_XS, "TITLE FONT BY HYDRO74", C_DIM);
             tag_drawn = APP_TAGLINE[0] == 'v';
         }

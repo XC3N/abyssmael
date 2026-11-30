@@ -26,7 +26,10 @@ static volatile uint8_t tag_drawn;   /* the build tag was drawn on GLO page 4 (a
 void app_init(void)
 {
     amb_two_cores = plat_cpu2_set(1) == 0;      /* the second core renders half the voices; else one core does all */
-    if (plat_store_load(OBJ_SETTINGS, &am_store, sizeof am_store) != (int)sizeof am_store || am_store.magic != STORE_MAGIC) {
+    st_load_rc = plat_store_load(OBJ_SETTINGS, &am_store, sizeof am_store);
+    st_size_rc = plat_store_size(OBJ_SETTINGS);
+    if (st_load_rc != (int)sizeof am_store || am_store.magic != STORE_MAGIC) {
+        st_load_bad = 1;
         am_store.magic = STORE_MAGIC;
         am_store.cur = 0;
         am_store.saved = 0;
