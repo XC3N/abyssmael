@@ -89,6 +89,7 @@ static void env_curve(uint8_t *pt, uint32_t a, uint32_t dc, uint32_t s, uint32_t
  * into two centres that circle slowly; the rings drift outward and brighten when the bell is struck. */
 static uint8_t d3_tab[4097];                 /* 3 x the distance (in pixels), for a squared distance 0..4096 */
 static uint8_t d3_ready, bell_ring, bell_last;
+static uint32_t bell_t0;                /* when the bell was last struck: the picture moves from that moment, not with the clock */
 /* a value in the big type, in the smaller one when it would run into the next column (FREE, 1/8., names) */
 static void big_value(int32_t cx, const char *t)   /* centred on cx, the biggest font that fits a 56 px segment */
 {
@@ -167,14 +168,19 @@ static void disc_at(int32_t cx, int32_t cy, int32_t rad, uint16_t col)
 static void bell_metal(const uint8_t *p)
 {
     uint32_t ratio = p[TP_P0], idx = p[TP_P1], dec = p[TP_P2], beat = p[TP_P3];
-    uint32_t t = plat_ms(), act = trk_active[cur_trk], n = 3u + idx * 8u / 100u, gap3 = 3u * (5u + ratio * 8u / 100u), i, y, x;
-    uint32_t drift3 = (t * (6u + ratio * 12u / 100u) / 1000u) % gap3, en;
+    uint32_t now = plat_ms(), act = trk_active[cur_trk], n = 3u + idx * 8u / 100u, gap3 = 3u * (5u + ratio * 8u / 100u), i, y, x, t, drift3, en, ph;
     uint8_t lut[256];
-    int32_t cxa, cya, cxb, cyb, sep = (int32_t)beat * 14 / 100, two = beat >= 4u;
-    uint32_t ph = ((t & 0x3FFFFu) * (40u + beat * 240u / 100u)) / 6545u;
+    int32_t cxa, cya, cxb, cyb, sep, two = beat >= 4u;
     d3_init();
-    if (act > bell_last)                      /* a note began on this track: the bell is struck */
+    if (act > bell_last) {                    /* a note began on this track: the bell is struck */
         bell_ring = 255;
+        bell_t0 = now;
+    }
+    t = now - bell_t0;                        /* ms since the strike: the rings spread out once and fade, then the picture rests */
+    if (t > 12000u)
+        t = 12000u;
+    drift3 = (t * (6u + ratio * 12u / 100u) / 1000u) % gap3;
+    ph = (t * (10u + beat * 30u / 100u) / 1000u) % 96u;
     bell_last = (uint8_t)act;
     bell_ring = (uint8_t)(bell_ring - (uint32_t)bell_ring * (4u + dec * 16u / 100u) / 256u);
     en = 64u + (uint32_t)bell_ring * 191u / 255u;       /* the rings' energy 64..255 */
@@ -201,6 +207,7 @@ static void bell_metal(const uint8_t *p)
         g = g * g / 255u * (60u + (uint32_t)bell_ring * 80u / 255u) / 255u;
         lut[i] = (uint8_t)(v + g > 255u ? 255u : v + g);
     }
+    sep = (int32_t)beat * 14 / 100 * (int32_t)bell_ring / 255;   /* the two bells part while it rings, and come together as it fades */
     cxa = 120 - sep * (int32_t)(two) * SIN96[(ph + 72u) % 96u] / 100;
     cya = 50 - sep * (int32_t)two * SIN96[(ph * 13u / 10u) % 96u] * 35 / 10000;
     cxb = 120 + sep * (int32_t)two * SIN96[(ph + 72u) % 96u] / 100;
