@@ -11,11 +11,16 @@ for ref in $(gh api 'repos/XC3N/abyssmael/pulls?state=open' --jq '.[].head.ref')
   case " $SKIP_REFS " in *" $ref "*) echo "skipped $ref (SKIP_REFS)"; continue;; esac
   git fetch -q origin "$ref"
   if ! git merge --no-edit FETCH_HEAD >/dev/null 2>&1; then
-    # the one conflict we resolve ourselves: PRs that each bump STORE_MAGIC (keep the highest); anything else stops the publish
-    if [ "$(git diff --name-only --diff-filter=U)" = "src/abyssmael.h" ] && python3 scripts/resolve-magic.py src/abyssmael.h; then
+    # conflicts we resolve ourselves: a branch that carries an older copy of the published firmware/ files (keep main's);
+    # PRs that each bump STORE_MAGIC (keep the highest). Anything else stops the publish.
+    for f in $(git diff --name-only --diff-filter=U | grep '^firmware/'); do git checkout -q --ours -- "$f" && git add "$f"; done
+    LEFT=$(git diff --name-only --diff-filter=U)
+    if [ -z "$LEFT" ]; then
+      git commit -q --no-edit && echo "  (kept main's firmware/ files in the merge with $ref)"
+    elif [ "$LEFT" = "src/abyssmael.h" ] && python3 scripts/resolve-magic.py src/abyssmael.h; then
       git add src/abyssmael.h && git commit -q --no-edit && echo "  (resolved STORE_MAGIC conflict with $ref: kept the highest)"
     else
-      echo "merge conflict with $ref"; git merge --abort; git checkout -q main; exit 1
+      echo "merge conflict with $ref: $LEFT"; git merge --abort; git checkout -q main; exit 1
     fi
   fi
   echo "merged $ref"
