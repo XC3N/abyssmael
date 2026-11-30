@@ -429,6 +429,20 @@ tap HOME
 wait 40
 tapkey b8
 wait 40
+# SEQ held: a bar fills, then the sequence is erased
+press SEQ
+wait 1500
+shot seq_erase.png
+wait 1500
+release SEQ
+wait 40
+expect son 0
+tap SEQ
+wait 40
+shot seq_p1.png
+tap SEQ
+wait 40
+shot seq_p2.png
 
 # on the SEL page, a key is the new root, at the next bar; it does not sound
 tap SEL

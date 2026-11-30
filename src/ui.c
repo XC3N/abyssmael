@@ -17,6 +17,8 @@ static struct {
     uint8_t hold_turned;
     int32_t knote[NKEYS];                /* the note each key started (so a key's note off finds it) */
     uint32_t selk;                       /* the keys pressed as a root with SEL held, until they are let go */
+    uint32_t seq_at;                     /* when the SEQ button went down (0: not held) */
+    uint8_t seq_hold, seq_done;          /* the erase progress 0..255 while SEQ is held; done: it has erased this hold */
     uint8_t redraw, mid_only;            /* mid_only: the redraw is an animation frame (no header or footer) */
     uint8_t cpu_max, cpu_avg;            /* BUILD AND CPU page: the highest load seen, and a slow average */
     uint8_t pk[5];                       /* ... and the highest of each stage (S, B, V, F, R): held until K1 is turned */
@@ -767,6 +769,26 @@ static void black_key(uint32_t bi, int down)
     ui.redraw = 1;
 }
 
+/* the track's sequence, erased: STEP all steps off, EUCL all hits rests, GEN the motif forgotten */
+static void seq_erase(void)
+{
+    uint32_t m = sc.tp[cur_trk][TP_SMODE], i;
+    if (m == 2u) {
+        sc.son[cur_trk] = 0;
+    } else if (m == 1u) {
+        for (i = 0; i < 16u; i++)
+            sc.hn[cur_trk][i] = REST;
+    } else {
+        for (i = 0; i < 16u; i++)
+            mo[cur_trk].deg[i] = -100;
+        mo[cur_trk].have = 0;
+        mo[cur_trk].pos = 0;
+    }
+    sc_dirty = 1;
+    ui.redraw = 1;
+    app_say("ERASED", SEQ_MODE[m]);
+}
+
 static void input(void)
 {
     static const uint8_t WK[16] = PLAT_WHITE_KEYS, BK[11] = PLAT_BLACK_KEYS;
@@ -836,6 +858,28 @@ static void input(void)
         } else {
             key_event(cur_trk, ui.knote[k], 0, 0);
             plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)ui.knote[k] << 16, TO_USB);
+        }
+    }
+    {   /* SEQ held: after a short wait a bar fills, and the track's sequence is erased when it is full */
+        uint32_t held, now = plat_ms();
+        if (!(btn & (1u << B_SEQ))) {
+            ui.seq_at = 0;
+            if (ui.seq_hold) { ui.seq_hold = 0; ui.redraw = 1; }
+            ui.seq_done = 0;
+        } else if (!(ui.btn & (1u << B_SEQ))) {
+            ui.seq_at = now;
+        } else if (ui.seq_at && !ui.seq_done) {
+            held = now - ui.seq_at;
+            if (held >= 700u) {
+                uint32_t f = (held - 700u) * 255u / 1000u;
+                ui.seq_hold = (uint8_t)(f > 255u ? 255u : f);
+                if (f >= 255u) {
+                    seq_erase();
+                    ui.seq_done = 1;
+                    ui.seq_hold = 0;
+                }
+                ui.redraw = 1;
+            }
         }
     }
     for (k = 0; k < NB; k++) {

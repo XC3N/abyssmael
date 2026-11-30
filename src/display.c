@@ -42,14 +42,16 @@ static uint32_t seq_head_cur(void)       /* the step the sequencer is on, as the
 static uint32_t seq_drawn = 0xFFu;      /* the step the last frame showed */
 static uint32_t seq_head_moved(void)     /* the step changed since the last frame: draw now, not on the next 100 ms tick */
 {
-    return ui.page == PG_SEQ && ui.sub[PG_SEQ] == 2u && playing && seq_head_cur() != seq_drawn;
+    return ui.page == PG_SEQ && playing && seq_head_cur() != seq_drawn;
 }
 static uint32_t pic_moves(void)         /* the pictures that move by themselves: the bell METAL, and the warp-field ones */
 {
     uint32_t inst = sc.tp[cur_trk][TP_INST];
     if (ui.page == PG_HOME && ui.sub[PG_HOME] == 0u)   /* the HOME scene moves with what plays */
         return 1;
-    if (ui.page == PG_SEQ && ui.sub[PG_SEQ] == 2u)     /* the pattern's playhead: redrawn when the step changes (see seq_head_moved) */
+    if (ui.seq_hold)                                   /* SEQ held: the erase progress */
+        return 1;
+    if (ui.page == PG_SEQ)                             /* the pattern's playhead: redrawn when the step changes (see seq_head_moved) */
         return 0;
     if (ui.page != PG_EDIT)
         return 0;
@@ -1150,7 +1152,7 @@ middle:
             ref_text(ref, t);
             big_value(30 + (int32_t)k * 60, t);
         }
-    } else if (pg == PG_SEQ && sub == 2u && sc.tp[cur_trk][TP_SMODE] == 1u) {
+    } else if (pg == PG_SEQ && sc.tp[cur_trk][TP_SMODE] == 1u) {
         /* EUCL as a ring: the steps round a circle, hits filled, the playhead a spoke; the hits and rotation in play */
         static const int8_t CS[96] = {100,100,99,98,97,95,92,90,87,83,79,75,71,66,61,56,50,44,38,32,26,20,13,7,0,-7,-13,-20,
             -26,-32,-38,-44,-50,-56,-61,-66,-71,-75,-79,-83,-87,-90,-92,-95,-97,-98,-99,-100,-100,-100,-99,-98,-97,-95,
@@ -1241,12 +1243,12 @@ middle:
             }
         }
         for (k = 0; k < 4u; k++) {
-            uint32_t ref = page_ref(PG_SEQ, 2, k);
+            uint32_t ref = page_ref(PG_SEQ, sub, k);
             knob_label(30 + (int32_t)k * 60, ref_name(ref));
             ref_text(ref, t);
             big_value(30 + (int32_t)k * 60, t);
         }
-    } else if (pg == PG_SEQ && sub == 2u) {  /* the pattern: 16 cells, each note's name and height, the values */
+    } else if (pg == PG_SEQ) {  /* the pattern (on every SEQ page): 16 cells, each note's name and height, the values */
         const uint8_t *p = sc.tp[cur_trk];
         uint32_t mode = p[TP_SMODE], len = mode == 1u ? p[TP_ELEN] : mode == 2u ? p[TP_SLEN] : p[TP_STEPS];
         int32_t oct = INST_OCT[p[TP_INST]] + (int32_t)p[TP_OCT] - 3;
@@ -1298,7 +1300,7 @@ middle:
             }
         }
         for (k = 0; k < 4u; k++) {
-            uint32_t ref = page_ref(PG_SEQ, 2, k);
+            uint32_t ref = page_ref(PG_SEQ, sub, k);
             knob_label(30 + (int32_t)k * 60, ref_name(ref));
             ref_text(ref, t);
             big_value(30 + (int32_t)k * 60, t);
@@ -1435,6 +1437,15 @@ middle:
             ref_text(ref, t);
             big_value(cx, t);
         }
+    }
+    if (ui.seq_hold) {                       /* SEQ held: what will happen, and how soon: a bar filling over the middle's foot */
+        int32_t w = (int32_t)ui.seq_hold * 224 / 255;
+        const char *what = sc.tp[cur_trk][TP_SMODE] == 2u ? "STEPS" : sc.tp[cur_trk][TP_SMODE] == 1u ? "HITS" : "MOTIF";
+        cv_rect(0, 120, 240, 42, C_BLACK);
+        cv_text(8, 124, &FONT_S, "KEEP HOLDING TO ERASE", C_WHITE);
+        cv_text(8, 138, &FONT_XS, what, C_HI);
+        cv_rect(8, 152, 224, 6, PAL5);
+        cv_rect(8, 152, w, 6, ui.seq_hold >= 255u ? C_WHITE : ACC2);
     }
     cv_blit(0, 40);
     if (ui.mid_only)
