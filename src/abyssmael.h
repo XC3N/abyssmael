@@ -93,7 +93,7 @@ enum {   /* a track's values */
     TP_SMODE, TP_EHITS, TP_ELEN, TP_EROT, TP_ECHANCE, TP_SLEN, TP_SDIR, TP_SCHANCE, TP_SMUT,
     TP_EDIR, TP_EDRIFT,
     TP_ARPON, TP_ARPRATE, TP_ARPPAT, TP_ARPGATE, TP_ARPSRC,
-    TP_RVAMT, TP_RVLAG, TP_RVWARP, TP_RVLOOSE, TP_RVHAUNT,   /* REVENANT (tracks 1-3) */
+    TP_RVAMT, TP_RVLAG, TP_RVWARP, TP_RVLOOSE, TP_RVHAUNT, TP_RVLEN,   /* REVENANT (tracks 1-3) */
     TP_LEVEL, TP_PAN, TP_DSEND, TP_RSEND, TP_MUTE, TP_SOLO,
     TP_FATK, TP_FDEC, TP_FSUS, TP_FREL, NTP   /* the filter's own ADSR; ENV AMOUNT (TP_FENV) is its depth */
 };
@@ -140,7 +140,7 @@ static const pdesc_t TPD[NTP] = {
     {"PATTERN", 0, 3, K_ENUM, 1, ARP_PAT}, {"ARP GATE", 0, 100, K_PCT, 2, 0},
     {"ARP FROM", 0, 2, K_ENUM, 1, ARP_SRC},
     {"REVENANT", 0, 100, K_PCT, 2, 0}, {"LAG", 0, 100, K_PCT, 2, 0}, {"WARP", 0, 100, K_PCT, 2, 0},
-    {"LOOSE", 0, 100, K_PCT, 2, 0}, {"HAUNT", 0, 100, K_PCT, 2, 0},
+    {"LOOSE", 0, 100, K_PCT, 2, 0}, {"HAUNT", 0, 100, K_PCT, 2, 0}, {"WINDOW", 0, 100, K_PCT, 2, 0},
     {"LEVEL", 0, 100, K_PCT, 2, 0}, {"PAN", 0, 100, K_PCT, 2, 0}, {"DELAY SEND", 0, 100, K_PCT, 2, 0},
     {"REVERB SEND", 0, 100, K_PCT, 2, 0}, {"MUTE", 0, 1, K_ENUM, 1, OFF_ON}, {"SOLO", 0, 1, K_ENUM, 1, OFF_ON},
     {"FILTER ATTACK", 0, 100, K_PCT, 2, 0}, {"FILTER DECAY", 0, 100, K_PCT, 2, 0},
@@ -188,7 +188,7 @@ static const uint8_t PG_REF[NPG][4][4] = {
     {{0}},   /* SAV: drawn by the page itself */
 };
 
-#define STORE_MAGIC 0x414D4241u          /* "AMBA" (projects, filter ADSR, delay sync, revenant) */
+#define STORE_MAGIC 0x414D4242u          /* "AMBB" (projects, filter ADSR, delay sync, revenant window) */
 
 /* SEQ pages 2 and 3: the track's mode's four values */
 static const uint8_t MODE_REF[3][4] = {{TP_DENS, TP_RANGE, TP_STEPS, TP_DEJAVU},
@@ -241,6 +241,7 @@ extern voice_t vc[NVOICE];
 extern motif_t mo[NTRK];
 extern volatile uint8_t rec_mode;                  /* REC: 0 off, 1 LIVE (seq.c writes played keys into the pattern), 2 STEP (the UI's cursor entry); the UI writes it */
 extern volatile uint8_t rec_dirty;                 /* seq.c wrote the scene in LIVE REC: the UI marks the scene changed and clears it */
+extern volatile uint32_t seq_step_n[NTRK];          /* each track's pattern steps run so far: the UI can tell a step was missed between two frames */
 extern uint8_t seq_pos[NTRK], seq_cur[NTRK];
 extern uint8_t eu_hits_now[NTRK], eu_rot_now[NTRK];   /* EUCLID: the hits and rotation in play (HITS and ROTATE plus DRIFT) */
 
