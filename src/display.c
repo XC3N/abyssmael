@@ -1135,7 +1135,6 @@ middle:
                 text_cat(t, " N"); int_text(st_saves, u); text_cat(t, u);
                 cv_text(64, 146, &FONT_XS, t, C_GRAY);
             }
-            cv_text(232 - text_w(&FONT_XS, "TITLE FONT BY HYDRO74"), 146, &FONT_XS, "TITLE FONT BY HYDRO74", C_DIM);
             tag_drawn = APP_TAGLINE[0] == 'v';
         }
     } else if (pg == PG_FX && sub == 1u) {
