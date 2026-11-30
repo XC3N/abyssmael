@@ -242,6 +242,7 @@ expect smode 0
 # FX page 3 through its key
 tap FX
 wait 40
+shot fx_mix.png
 tap FX
 wait 40
 tap FX

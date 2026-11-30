@@ -632,7 +632,9 @@ static void knob_label(int32_t xx, const char *nm)
     char t[24];
     uint32_t i = 0, j;
     static const char *const LONG[][2] = {{"AMOUNT", "AMT"}, {"TRACK", "TRK"}, {"FEEDBACK", "FDBK"}, {"RESONANCE", "RES"}, {"DECAY", "DEC"}, {"REVERB", "VERB"}, {"SEND", "SND"}};
-    if (nm[0] == 'D' && nm[1] == 'E' && nm[2] == 'L' && nm[5] == ' ' && nm[6])   /* "DELAY MIX": the page says DELAY */
+    if (nm[0] == 'D' && nm[1] == 'E' && nm[2] == 'L' && nm[5] == ' ' && nm[6] == 'S')   /* the mixer's "DELAY SEND" */
+        nm = "DLY SEND";
+    else if (nm[0] == 'D' && nm[1] == 'E' && nm[2] == 'L' && nm[5] == ' ' && nm[6])   /* "DELAY MIX": the page says DELAY */
         nm += 6;
     if (nm[0] == 'L' && nm[1] == 'F' && nm[2] == 'O' && nm[4] == ' ' && nm[5])   /* "LFO1 RATE": the page says LFO 1 */
         nm += 5;
