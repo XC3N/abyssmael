@@ -110,14 +110,27 @@ shot euclid.png
 expect cursor 0
 tapkey w4
 wait 40
-expect hn0 4
-expect cursor 0
-spin K1 1
+expect hn0 0
+tap HOME
 wait 40
+tapkey b8
+wait 40
+tapkey w4
+wait 40
+expect hn0 4
 expect cursor 1
 tapkey w7
 wait 40
 expect hn1 7
+tap HOME
+wait 40
+tapkey b8
+wait 40
+tap SEQ
+wait 40
+expect page 42
+spin K1 -1
+wait 40
 tapkey b8
 wait 40
 expect hn1 31
@@ -378,57 +391,35 @@ shot info.png
 tap GLO
 wait 40
 expect page 70
-# STEP entry: K1 moves the cursor, a tap writes the key's note there; ADVANCE (SCALE page 2) moves on after a write
+# STEP entry: K1 moves the cursor; notes are written only while REC STEP is on, and it moves on after each write
 tap SEQ
 wait 40
 tapkey b7
 wait 40
 expect smode 2
-spin K1 -1
+spin K1 -9
 wait 40
 expect cursor 0
 spin K1 1
 wait 40
 tapkey w9
 wait 40
-expect sn1 9
-expect adv 0
-tap SEL
-wait 40
-tap SEL
-wait 40
-expect page 91
-spin K1 1
-wait 40
-expect adv 1
-tap SEQ
-wait 40
 expect cursor 1
+tap HOME
+wait 40
+tapkey b8
+wait 40
+tapkey w9
+wait 40
+expect sn1 9
+expect cursor 2
 tapkey w3
 wait 40
-expect sn1 3
-expect cursor 2
-# REC STEP: a press writes at the cursor and moves on, on any page
-tap HOME
-wait 40
-tapkey b8
-wait 40
-expect page 42
-tap FX
-wait 40
-tapkey w5
-wait 40
-expect sn2 5
+expect sn2 3
 expect cursor 3
-tapkey w6
-wait 40
-expect sn3 6
-expect cursor 4
 tap HOME
 wait 40
 tapkey b8
-wait 40
-tap SEQ
 wait 40
 
 # the delay page: K1 is TIME (ms) when FREE, the note when SYNC; black keys STR DOT TRI SYNC FREE; the scene's tempo is 70

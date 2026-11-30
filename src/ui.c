@@ -788,7 +788,7 @@ static void input(void)
         if (rec_mode == 2u && scale_mode && wi < 16u && sc.tp[cur_trk][TP_SMODE] && (pressed & bit))
             note_enter(wi);                  /* REC STEP: a key press writes at the cursor and moves on, on any page, playing or not (the key sounds as usual) */
         else if (scale_mode && wi < 16u && ui.page == PG_SEQ && ui.sub[PG_SEQ] == 2u && sc.tp[cur_trk][TP_SMODE] && rec_mode != 2u) {
-            /* the pattern page: a tap writes the key's note at the cursor (K1 moves the cursor); a key held with K1 / K2
+            /* the pattern page: notes are written only while REC STEP is on; a key held with K1 / K2
              * turned sets that step's or hit's note and condition; held for 300 ms and let go, it turns that step on or
              * off (a hit into a rest and back). The key sounds as usual. */
             if (pressed & bit) {
@@ -799,9 +799,7 @@ static void input(void)
                 ui.redraw = 1;
             } else if (ui.wk1 == wi + 1u) {
                 if (!ui.hold_turned) {
-                    if (plat_ms() - ui.wk_at < 300u) {
-                        note_enter(wi);
-                    } else if (ui.hold_step >= 0) {
+                    if (plat_ms() - ui.wk_at >= 300u && ui.hold_step >= 0) {
                         if (sc.tp[cur_trk][TP_SMODE] == 2u)
                             sc.son[cur_trk] ^= (uint16_t)(1u << wi);
                         else
