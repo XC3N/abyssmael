@@ -23,6 +23,11 @@ void voice_start(uint32_t t, int32_t note, float vel, int32_t gate)
 
 void voice_start_c(uint32_t t, int32_t note, int32_t cents, float vel, int32_t gate)
 {
+    voice_start_h(t, note, cents, vel, gate, 0.0f);
+}
+
+void voice_start_h(uint32_t t, int32_t note, int32_t cents, float vel, int32_t gate, float haunt)
+{
     uint32_t i, best = NVOICE, nsound = 0, oldest = NVOICE;
     uint32_t inst = sc.tp[t][TP_INST];
     voice_t *v;
@@ -62,6 +67,8 @@ void voice_start_c(uint32_t t, int32_t note, int32_t cents, float vel, int32_t g
     v->env = 0.0f;
     v->ienv = 1.0f;
     v->drift = 0.0f;
+    v->haunt = haunt;
+    v->hph = am_rndf();
     v->x1 = v->x2 = v->x3 = 0.0f;
     v->age = ++voice_age;
     if (inst == I_BELL || inst == I_PLUCK)
@@ -379,8 +386,8 @@ void engines_block(uint32_t n)
         }
         b = &tb[v->trk];
         trk_active[v->trk]++;
-        hz = fm_exp2f(fm_clampf(b->cut_oct + b->fenv * v->env + b->keyt * ((float)v->note - 60.0f) / 12.0f,
-                                4.9f, 14.2f));
+        hz = fm_exp2f(fm_clampf(b->cut_oct + b->fenv * v->env + b->keyt * ((float)v->note - 60.0f) / 12.0f - v->haunt * 2.0f,
+                                4.9f, 14.2f));   /* an aged echo: up to two octaves duller */
         if (hz > 0.45f * SR)
             hz = 0.45f * SR;
         g = fm_tanf(3.14159265f * hz / SR);
@@ -389,7 +396,13 @@ void engines_block(uint32_t n)
         va1[k] = a1;
         va2[k] = g * a1;
         va3[k] = g * g * a1;
-        vinc[k] = v->inc * fm_exp2f((b->pitch_mod + (v->inst == I_DRONE ? v->drift : 0.0f)
+        if (v->haunt > 0.0f) {                         /* an aged echo: a slow wobble in pitch, a fifth of a semitone at most */
+            v->hph += (0.4f + 1.6f * v->haunt) * (float)n / SR;
+            if (v->hph >= 1.0f)
+                v->hph -= 1.0f;
+        }
+        vinc[k] = v->inc * fm_exp2f((b->pitch_mod + (v->haunt > 0.0f ? 0.25f * v->haunt * fm_sin_turns(v->hph) : 0.0f)
+                                     + (v->inst == I_DRONE ? v->drift : 0.0f)
                                      + (v->inst == I_PAD ? b->p[5] * 0.15f * fm_sin_turns(v->x2) : 0.0f)
                                      + (v->inst == I_PLUCK ? v->drift : 0.0f)) * (1.0f / 12.0f));
         if (v->inst == I_DRONE || v->inst == I_PLUCK)  /* drift: a slow random walk in pitch */

@@ -84,6 +84,7 @@ enum {   /* a track's values */
     TP_SMODE, TP_EHITS, TP_ELEN, TP_EROT, TP_ECHANCE, TP_SLEN, TP_SDIR, TP_SCHANCE, TP_SMUT,
     TP_EDIR, TP_EDRIFT,
     TP_ARPON, TP_ARPRATE, TP_ARPPAT, TP_ARPGATE, TP_ARPSRC,
+    TP_RVAMT, TP_RVLAG, TP_RVWARP, TP_RVLOOSE, TP_RVHAUNT,   /* REVENANT (tracks 1-3) */
     TP_LEVEL, TP_PAN, TP_DSEND, TP_RSEND, TP_MUTE, TP_SOLO, NTP
 };
 enum {   /* the scene's global values */
@@ -128,6 +129,8 @@ static const pdesc_t TPD[NTP] = {
     {"ARP", 0, 1, K_ENUM, 1, OFF_ON}, {"ARP RATE", 0, 3, K_ENUM, 1, ARP_RATE},
     {"PATTERN", 0, 3, K_ENUM, 1, ARP_PAT}, {"ARP GATE", 0, 100, K_PCT, 2, 0},
     {"ARP FROM", 0, 2, K_ENUM, 1, ARP_SRC},
+    {"REVENANT", 0, 100, K_PCT, 2, 0}, {"LAG", 0, 100, K_PCT, 2, 0}, {"WARP", 0, 100, K_PCT, 2, 0},
+    {"LOOSE", 0, 100, K_PCT, 2, 0}, {"HAUNT", 0, 100, K_PCT, 2, 0},
     {"LEVEL", 0, 100, K_PCT, 2, 0}, {"PAN", 0, 100, K_PCT, 2, 0}, {"DELAY SEND", 0, 100, K_PCT, 2, 0},
     {"REVERB SEND", 0, 100, K_PCT, 2, 0}, {"MUTE", 0, 1, K_ENUM, 1, OFF_ON}, {"SOLO", 0, 1, K_ENUM, 1, OFF_ON},
 };
@@ -172,7 +175,7 @@ static const uint8_t PG_REF[NPG][4][4] = {
     {{G(GP_KEY), G(GP_SCALE), 0x60, 0x61}},   /* SCALE: 0x60 scale mode on/off, 0x61 the keys' octave (the UI's own) */
 };
 
-#define STORE_MAGIC 0x414D4235u          /* "AMB5" (conditions, drift, arp source, sleep) */
+#define STORE_MAGIC 0x414D4236u          /* "AMB6" (conditions, drift, arp source, sleep, revenant) */
 
 /* SEQ pages 2 and 3: the track's mode's four values */
 static const uint8_t MODE_REF[3][4] = {{TP_DENS, TP_RANGE, TP_STEPS, TP_DEJAVU},
@@ -194,6 +197,7 @@ typedef struct {
     float inc, vel, pan, env, ienv;      /* ienv: the bell's index envelope; the pluck's excitation */
     float ph[4], drift, x1, x2, x3;
     float s1, s2;                        /* the filter */
+    float haunt, hph;                    /* REVENANT: how aged the echo is (duller, wobblier) and its wobble's phase */
     uint32_t age;
     uint16_t kpos, klen;
 } voice_t;
@@ -270,6 +274,7 @@ uint32_t track_audible(uint32_t t);               /* muted or soloed out? */
 int32_t eu_hit(uint32_t j, uint32_t hits, uint32_t len);   /* a Euclidean step's hit number, or -1 */
 /* --- engines.c */
 void voice_start_c(uint32_t t, int32_t note, int32_t cents, float vel, int32_t gate);   /* cents above the note */
+void voice_start_h(uint32_t t, int32_t note, int32_t cents, float vel, int32_t gate, float haunt);   /* haunt 0..1: an echo's age */
 void voice_start(uint32_t t, int32_t note, float vel, int32_t gate);
 void voice_release_note(uint32_t t, int32_t note);
 void engines_block(uint32_t n);                   /* each track's and voice's values for a block */
