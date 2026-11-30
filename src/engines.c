@@ -16,6 +16,10 @@ static uint32_t voice_age;
 
 static tblk_t tb[NTRK];
 
+#define FADE_BEATS 1.0f                  /* a mute or solo fades over this many beats of the scene's tempo */
+static float aud[NTRK];                  /* each track's audibility, 0..1: it slides to its target over the fade */
+static uint32_t aud_set;                 /* tracks whose audibility has been set (the first block jumps, no fade at power-on) */
+
 void voice_start(uint32_t t, int32_t note, float vel, int32_t gate)
 {
     voice_start_c(t, note, 0, vel, gate);
@@ -301,7 +305,16 @@ static void track_block(uint32_t t, uint32_t n)
     b->res = pct(p[TP_RES]);
     b->k = 2.0f - 1.9f * b->res;
     b->lvl0 = b->lvl;
-    b->lvl = pct(p[TP_LEVEL]) * fm_clampf(1.0f + b->lvl_mod, 0.0f, 1.5f) * (track_audible(t) ? 1.0f : 0.0f);
+    {
+        float tg = track_audible(t) ? 1.0f : 0.0f, step = (float)n * (float)sc.gp[GP_TEMPO] / (SR * 60.0f * FADE_BEATS);
+        if (!(aud_set & (1u << t))) {
+            aud_set |= 1u << t;
+            aud[t] = tg;
+        } else {
+            aud[t] += fm_clampf(tg - aud[t], -step, step);   /* mute and solo: a fade of one beat, not a cut */
+        }
+        b->lvl = pct(p[TP_LEVEL]) * fm_clampf(1.0f + b->lvl_mod, 0.0f, 1.5f) * (aud[t] * aud[t]);
+    }
     b->dlvl = (b->lvl - b->lvl0) / (float)n;
     b->pan = fm_clampf(pct(p[TP_PAN]) * 2.0f - 1.0f + b->pan_mod, -1.0f, 1.0f);
     b->dsend = pct(p[TP_DSEND]) * pct(sc.gp[GP_SPACE]) * 1.6f;
