@@ -285,6 +285,8 @@ static void ref_turn(uint32_t ref, int32_t e)
 /* how many pages a button has now: EDIT has a third for the bell (its filter) */
 static uint32_t pg_n(uint32_t pg)
 {
+    if (pg == PG_SEQ && !sc.tp[cur_trk][TP_SMODE])   /* GEN's values are on page 2; the pattern page is for EUCL and STEP */
+        return 2u;
     return pg == PG_EDIT ? 3u : PG_N[pg];
 }
 static uint8_t qr_stale;                 /* the SAV page 3 (the scene as a QR) has to be built and drawn */
@@ -315,6 +317,8 @@ static void track_pick(uint32_t t)
     char s[24] = "TRACK ";
     char n[2] = {(char)('1' + t), 0};
     cur_trk = (uint8_t)t;
+    if (!sc.tp[t][TP_SMODE] && ui.sub[PG_SEQ] > 1u)
+        ui.sub[PG_SEQ] = 1u;
     text_cat(s, n);
     app_say_quiet(s, INST_NAME[sc.tp[t][TP_INST]]);
 }
@@ -661,6 +665,8 @@ static void black_key(uint32_t bi, int down)
         if (p[TP_SMODE] != arg) {
             p[TP_SMODE] = (uint8_t)arg;
             seq_pos[cur_trk] = 0;
+            if (!arg && ui.sub[PG_SEQ] > 1u)
+                ui.sub[PG_SEQ] = 1u;
             sc_dirty = 1;
         }
         app_say("SEQ MODE", SEQ_MODE[arg]);
