@@ -25,8 +25,8 @@ enum { I_DRONE, I_PAD, I_BELL, I_PLUCK, I_TEXTURE, NINST };
 static const char *const INST_NAME[NINST] = {"DRONE", "PAD", "BELL", "PLUCK", "TEXTURE"};
 static const char *const INST_P[NINST][8] = {
     {"DETUNE", "FIFTH", "OCTAVE", "SUB", "BREATH", "DRIVE", "DRIFT", "NOISE"},
-    {"DETUNE", "VOICES", "SHAPE", "CHORUS", "HARMONIC", "VIBRATO", "AIR", "WIDTH"},
-    {"RATIO", "INDEX", "INDEX DECAY", "BEAT", "STRIKE", "PARTIAL", "SPREAD", "TONE"},
+    {"DETUNE", "BLEND", "SHAPE", "CHORUS", "HARMONIC", "VIBRATO", "AIR", "WIDTH"},
+    {"RATIO", "DEPTH", "DECAY", "DETUNE", "STRIKE", "PARTIAL", "SPREAD", "TONE"},
     {"DAMP", "BRIGHT", "SUSTAIN", "POSITION", "BOW", "OCTAVE", "SPREAD", "DRIFT"},
     {"COLOR", "WIDTH", "GUST", "DEPTH", "CRACKLE", "PITCHED", "MOVE", "HISS"},
 };
@@ -55,7 +55,9 @@ static const int16_t SCALE_CENT[NSCALE][7] = {
     {0, 150, 316, 498, 702, 792, 996}};             /* BAYATI: the quarter-tone second */
 static const char *const NOTE_NAME[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 static const char *const LFO_SHAPE[6] = {"SINE", "TRIANGLE", "SAW", "SQUARE", "RANDOM", "DRIFT"};
-static const char *const LFO_TGT[6] = {"PITCH", "CUTOFF", "LEVEL", "PAN", "SOUND A", "SOUND B"};
+/* the LFO targets: 4 and up are the instrument's own 1st..8th values (named from INST_P on the screen) */
+static const char *const LFO_TGT[12] = {"PITCH", "CUTOFF", "LEVEL", "PAN", "VALUE 1", "VALUE 2", "VALUE 3", "VALUE 4",
+                                        "VALUE 5", "VALUE 6", "VALUE 7", "VALUE 8"};
 static const char *const RATE_NAME[7] = {"1/16", "1/8", "1/4", "1/2", "1 BAR", "2 BARS", "4 BARS"};
 static const uint8_t RATE_TICKS[7] = {1, 2, 4, 8, 16, 32, 64};
 static const char *const ARP_RATE[4] = {"1/16", "1/8", "1/4", "1/2"};
@@ -126,8 +128,8 @@ static const pdesc_t TPD[NTP] = {
     {"RELEASE", 0, 100, K_PCT, 2, 0}, {"CUTOFF", 0, 100, K_PCT, 2, 0}, {"RESONANCE", 0, 100, K_PCT, 2, 0},
     {"ENV AMOUNT", 0, 100, K_PCT, 2, 0}, {"KEY TRACK", 0, 100, K_PCT, 2, 0},
     {"LFO1 RATE", 0, 100, K_PCT, 2, 0}, {"LFO1 DEPTH", 0, 100, K_PCT, 2, 0}, {"LFO1 SHAPE", 0, 5, K_ENUM, 1, LFO_SHAPE},
-    {"LFO1 TARGET", 0, 5, K_ENUM, 1, LFO_TGT}, {"LFO2 RATE", 0, 100, K_PCT, 2, 0}, {"LFO2 DEPTH", 0, 100, K_PCT, 2, 0},
-    {"LFO2 SHAPE", 0, 5, K_ENUM, 1, LFO_SHAPE}, {"LFO2 TARGET", 0, 5, K_ENUM, 1, LFO_TGT},
+    {"LFO1 TARGET", 0, 11, K_ENUM, 1, LFO_TGT}, {"LFO2 RATE", 0, 100, K_PCT, 2, 0}, {"LFO2 DEPTH", 0, 100, K_PCT, 2, 0},
+    {"LFO2 SHAPE", 0, 5, K_ENUM, 1, LFO_SHAPE}, {"LFO2 TARGET", 0, 11, K_ENUM, 1, LFO_TGT},
     {"DENSITY", 0, 100, K_PCT, 2, 0}, {"RATE", 0, 6, K_ENUM, 1, RATE_NAME}, {"LENGTH", 0, 100, K_PCT, 2, 0},
     {"RANGE", 0, 100, K_PCT, 2, 0}, {"STEPS", 1, 16, K_PCT, 1, 0}, {"DEJA VU", 0, 100, K_PCT, 2, 0},
     {"OCTAVE", 0, 6, K_OCT, 1, 0}, {"ACCENT", 0, 100, K_PCT, 2, 0},
@@ -267,7 +269,8 @@ typedef struct {
     float g, a1, a2, a3, k;              /* the filter at the track's base cutoff (the envelope moves it per voice) */
     float cut_oct, fenv, keyt, res;
     float lvl, lvl0, dlvl, pan, dsend, rsend;   /* lvl0 + dlvl * i: the level ramped over the block (no clicks) */
-    float pitch_mod, cut_mod, lvl_mod, pan_mod, pa_mod, pb_mod;
+    float pitch_mod, cut_mod, lvl_mod, pan_mod;
+    float pm[8];                         /* the LFOs' sum on each of the instrument's eight values */
     float lfo_ph[2], lfo_val[2], lfo_rnd[2], lfo_tgt[2];
     float p[8];
 } tblk_t;

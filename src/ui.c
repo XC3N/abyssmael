@@ -197,8 +197,8 @@ static void ref_text(uint32_t ref, char *t)
         v %= sc.tp[cur_trk][TP_ELEN];
     switch (d->kind) {
     case K_ENUM:
-        if ((ref == TP_L1TGT || ref == TP_L2TGT) && v >= 4u) {   /* SOUND A / B: the name of that instrument's 1st / 5th value */
-            const char *nm = INST_P[sc.tp[cur_trk][TP_INST]][(v - 4u) * 4u];
+        if ((ref == TP_L1TGT || ref == TP_L2TGT) && v >= 4u) {   /* the name of the instrument's own value that the LFO moves */
+            const char *nm = INST_P[sc.tp[cur_trk][TP_INST]][v - 4u];
             uint32_t i;
             for (i = 0; nm[i] && i < 9u; i++) {
                 char c[2] = {nm[i], 0};
