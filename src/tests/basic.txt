@@ -510,6 +510,11 @@ shot lfo_sine.png
 spin K3 1
 wait 40
 shot lfo_triangle.png
+spin K4 9
+wait 40
+shot lfo_target.png
+spin K4 -9
+wait 40
 spin K3 1
 wait 40
 shot lfo_saw.png

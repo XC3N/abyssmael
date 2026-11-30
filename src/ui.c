@@ -196,7 +196,18 @@ static void ref_text(uint32_t ref, char *t)
     if (ref == TP_EROT)                      /* ROTATE only counts up to the steps: 15 on 12 steps is 3 */
         v %= sc.tp[cur_trk][TP_ELEN];
     switch (d->kind) {
-    case K_ENUM: text_cat(t, d->names[v]); break;
+    case K_ENUM:
+        if ((ref == TP_L1TGT || ref == TP_L2TGT) && v >= 4u) {   /* SOUND A / B: the name of that instrument's 1st / 5th value */
+            const char *nm = INST_P[sc.tp[cur_trk][TP_INST]][(v - 4u) * 4u];
+            uint32_t i;
+            for (i = 0; nm[i] && i < 9u; i++) {
+                char c[2] = {nm[i], 0};
+                text_cat(t, c);
+            }
+        } else {
+            text_cat(t, d->names[v]);
+        }
+        break;
     case K_OCT: int_text((int32_t)v - 3, t); break;
     case K_NOTE: text_cat(t, NOTE_NAME[v % 12u]); break;
     case K_POS1: int_text((int32_t)v + 1, t); break;
