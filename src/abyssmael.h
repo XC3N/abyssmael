@@ -93,6 +93,7 @@ enum {   /* a track's values */
     TP_SMODE, TP_EHITS, TP_ELEN, TP_EROT, TP_ECHANCE, TP_SLEN, TP_SDIR, TP_SCHANCE, TP_SMUT,
     TP_EDIR, TP_EDRIFT,
     TP_ARPON, TP_ARPRATE, TP_ARPPAT, TP_ARPGATE, TP_ARPSRC,
+    TP_RVAMT, TP_RVLAG, TP_RVWARP, TP_RVLOOSE, TP_RVHAUNT,   /* REVENANT (tracks 1-3) */
     TP_LEVEL, TP_PAN, TP_DSEND, TP_RSEND, TP_MUTE, TP_SOLO,
     TP_FATK, TP_FDEC, TP_FSUS, TP_FREL, NTP   /* the filter's own ADSR; ENV AMOUNT (TP_FENV) is its depth */
 };
@@ -138,6 +139,8 @@ static const pdesc_t TPD[NTP] = {
     {"ARP", 0, 1, K_ENUM, 1, OFF_ON}, {"ARP RATE", 0, 3, K_ENUM, 1, ARP_RATE},
     {"PATTERN", 0, 3, K_ENUM, 1, ARP_PAT}, {"ARP GATE", 0, 100, K_PCT, 2, 0},
     {"ARP FROM", 0, 2, K_ENUM, 1, ARP_SRC},
+    {"REVENANT", 0, 100, K_PCT, 2, 0}, {"LAG", 0, 100, K_PCT, 2, 0}, {"WARP", 0, 100, K_PCT, 2, 0},
+    {"LOOSE", 0, 100, K_PCT, 2, 0}, {"HAUNT", 0, 100, K_PCT, 2, 0},
     {"LEVEL", 0, 100, K_PCT, 2, 0}, {"PAN", 0, 100, K_PCT, 2, 0}, {"DELAY SEND", 0, 100, K_PCT, 2, 0},
     {"REVERB SEND", 0, 100, K_PCT, 2, 0}, {"MUTE", 0, 1, K_ENUM, 1, OFF_ON}, {"SOLO", 0, 1, K_ENUM, 1, OFF_ON},
     {"FILTER ATTACK", 0, 100, K_PCT, 2, 0}, {"FILTER DECAY", 0, 100, K_PCT, 2, 0},
@@ -161,13 +164,13 @@ static const pdesc_t GPD[NGP] = {
 enum { PG_HOME, PG_EDIT, PG_ENV, PG_LFO, PG_SEQ, PG_ARP, PG_FX, PG_GLO, PG_MIX, PG_SCALE, PG_SAV, NPG };
 static const char *const PG_NAME[NPG] = {"HOME", "EDIT", "ENV", "LFO", "SEQ", "ARP", "FX", "GLO", "MIX", "SCALE", "SAV"};
 static const uint8_t PG_BTN[NPG] = {B_HOME, B_EDIT, B_ENV, B_LFO, B_SEQ, B_ARP, B_FX, B_GLO, 0xFFu, B_SEL, B_SAVE};   /* MIX: a black key */
-static const uint8_t PG_N[NPG] = {2, 2, 2, 2, 3, 2, 3, 4, 1, 2, 2};   /* GLO's fourth page is on black key 4 (BUILD AND CPU) */
+static const uint8_t PG_N[NPG] = {2, 2, 2, 2, 3, 3, 3, 4, 1, 2, 2};   /* GLO's fourth page is on black key 4 (BUILD AND CPU) */
 static const char *const PG_TITLE[NPG][4] = {
     {"HOME", "SESSION"}, {"SOUND A", "SOUND B", "FILTER"}, {"AMP ENVELOPE", "FILTER"}, {"LFO 1", "LFO 2"}, {"SEQUENCER", "", "PATTERN"},
-    {"ARPEGGIO", "ARP SOURCE"}, {"TRACK MIX", "DELAY", "SHIMMER REVERB"}, {"KEY AND TIME", "DRIFT", "AGE", "NOW (PEAK) K1 CLEARS"}, {"MUTE AND SOLO"}, {"KEY, SCALE, KEYS", "NOTE ENTRY"}, {"PROJECTS", "NAME"}};
+    {"ARPEGGIO", "ARP SOURCE", "REVENANT"}, {"TRACK MIX", "DELAY", "SHIMMER REVERB"}, {"KEY AND TIME", "DRIFT", "AGE", "NOW (PEAK) K1 CLEARS"}, {"MUTE AND SOLO"}, {"KEY, SCALE, KEYS", "NOTE ENTRY"}, {"PROJECTS", "NAME"}};
 /* the pages' short names, for the black keys */
 static const char *const PG_SHORT[NPG][4] = {
-    {""}, {"SND A", "SND B"}, {"AMP", "FILT"}, {"LFO1", "LFO2"}, {"SEQ", "", "PATT"}, {"ARP", "SRC"}, {"MIX", "DELAY", "VERB"},
+    {""}, {"SND A", "SND B"}, {"AMP", "FILT"}, {"LFO1", "LFO2"}, {"SEQ", "", "PATT"}, {"ARP", "SRC", "REV"}, {"MIX", "DELAY", "VERB"},
     {"KEY", "DRIFT", "AGE", "INFO"}, {""}, {"SCALE", "ENTRY"}, {"LOAD", "NAME"}};
 static const uint8_t PG_REF[NPG][4][4] = {
     {{G(GP_DARK), G(GP_ACT), G(GP_SPACE), TP_LEVEL}, {G(GP_SLEEP), G(GP_TEMPO), G(GP_SWING), G(GP_DRIFT)}},
@@ -175,7 +178,8 @@ static const uint8_t PG_REF[NPG][4][4] = {
     {{TP_ATK, TP_DEC, TP_SUS, TP_REL}, {TP_CUT, TP_RES, TP_FENV, TP_KEYT}},
     {{TP_L1RATE, TP_L1DEP, TP_L1SHP, TP_L1TGT}, {TP_L2RATE, TP_L2DEP, TP_L2SHP, TP_L2TGT}},
     {{TP_RATE, TP_GATE, TP_OCT, TP_ACCENT}, {0}, {0}},   /* SEQ 2 and 3: the mode's (seq_ref) */
-    {{TP_ARPON, TP_ARPRATE, TP_ARPPAT, TP_ARPGATE}, {TP_ARPSRC, TP_ARPON, TP_LEVEL, TP_PAN}},
+    {{TP_ARPON, TP_ARPRATE, TP_ARPPAT, TP_ARPGATE}, {TP_ARPSRC, TP_ARPON, TP_LEVEL, TP_RVHAUNT},   /* HAUNT (REVENANT's ageing) sits in the duplicate PAN slot */
+     {TP_RVAMT, TP_RVLAG, TP_RVWARP, TP_RVLOOSE}},   /* page 3: REVENANT, tracks 1-3 only */
     {{TP_LEVEL, TP_PAN, TP_DSEND, TP_RSEND}, {G(GP_DTIME), G(GP_DFB), G(GP_DTONE), G(GP_DMIX)},
      {G(GP_RSIZE), G(GP_RDAMP), G(GP_RSHIM), G(GP_RMIX)}},
     {{G(GP_KEY), G(GP_SCALE), G(GP_TEMPO), G(GP_SWING)}, {G(GP_DRIFT), G(GP_MOVE), G(GP_TUNE), G(GP_THEME)},
@@ -185,7 +189,7 @@ static const uint8_t PG_REF[NPG][4][4] = {
     {{0}},   /* SAV: drawn by the page itself */
 };
 
-#define STORE_MAGIC 0x414D4239u          /* "AMB9" (projects, filter ADSR, delay sync) */
+#define STORE_MAGIC 0x414D4241u          /* "AMBA" (projects, filter ADSR, delay sync, revenant) */
 
 /* SEQ pages 2 and 3: the track's mode's four values */
 static const uint8_t MODE_REF[3][4] = {{TP_DENS, TP_RANGE, TP_STEPS, TP_DEJAVU},
@@ -209,6 +213,7 @@ typedef struct {
     float inc, vel, pan, env, fe, ienv;   /* fe: the filter envelope */      /* ienv: the bell's index envelope; the pluck's excitation */
     float ph[4], drift, x1, x2, x3;
     float s1, s2;                        /* the filter */
+    float haunt, hph;                    /* REVENANT: how aged the echo is (duller, wobblier) and its wobble's phase */
     uint32_t age;
     uint16_t kpos, klen;
 } voice_t;
@@ -286,6 +291,7 @@ uint32_t track_audible(uint32_t t);               /* muted or soloed out? */
 int32_t eu_hit(uint32_t j, uint32_t hits, uint32_t len);   /* a Euclidean step's hit number, or -1 */
 /* --- engines.c */
 void voice_start_c(uint32_t t, int32_t note, int32_t cents, float vel, int32_t gate);   /* cents above the note */
+void voice_start_h(uint32_t t, int32_t note, int32_t cents, float vel, int32_t gate, float haunt);   /* haunt 0..1: an echo's age */
 void voice_start(uint32_t t, int32_t note, float vel, int32_t gate);
 void voice_release_note(uint32_t t, int32_t note);
 void engines_block(uint32_t n);                   /* each track's and voice's values for a block */

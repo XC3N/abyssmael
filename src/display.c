@@ -1188,6 +1188,13 @@ middle:
             ref_text(ref, t);
             big_value(30 + (int32_t)k * 60, t);
         }
+    } else if (pg == PG_ARP && sub == 2u && cur_trk >= 3u) {   /* REVENANT is for the tonal tracks: greyed on the background ones */
+        int32_t gy;
+        for (gy = 0; gy < 100; gy++)
+            ground_row(gy, (uint32_t)gy);
+        cv_text(120 - text_w(&FONT_M, "TRACKS 1-3") / 2, 40, &FONT_M, "TRACKS 1-3", C_DIM);
+        for (k = 0; k < 4u; k++)
+            cv_text(30 + (int32_t)k * 60 - text_w(&FONT_XS, ref_name(page_ref(pg, sub, k))) / 2, 103, &FONT_XS, ref_name(page_ref(pg, sub, k)), C_DIM);
     } else {                                 /* the pages with no picture of their own: four glowing columns, one for each knob */
         int32_t gy;
         for (gy = 0; gy < 100; gy++)
