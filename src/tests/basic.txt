@@ -11,6 +11,12 @@ expect fdec 70
 expect fsus 0
 expect frel 70
 shot home.png
+wait 2500
+shot home_b.png
+wait 1300
+shot home_c.png
+wait 1700
+shot home_d.png
 wav deep.wav
 wait 20000
 wavstop
@@ -358,12 +364,14 @@ wait 40
 tap PLAY
 wait 30
 expect playing 0
-# SLEEP TIMER on HOME 2: K1 sets the minutes (OFF, 5, 10 ...)
+# SLEEP TIMER on HOME 3 (the session): K1 sets the minutes (OFF, 5, 10 ...)
 tap HOME
 wait 40
 tap HOME
 wait 40
-expect page 1
+tap HOME
+wait 40
+expect page 2
 expect sleep_min 0
 spin K1 1
 wait 40

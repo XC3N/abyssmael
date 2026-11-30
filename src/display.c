@@ -47,6 +47,8 @@ static uint32_t seq_head_moved(void)     /* the step changed since the last fram
 static uint32_t pic_moves(void)         /* the pictures that move by themselves: the bell METAL, and the warp-field ones */
 {
     uint32_t inst = sc.tp[cur_trk][TP_INST];
+    if (ui.page == PG_HOME && ui.sub[PG_HOME] == 0u)   /* the HOME scene moves with what plays */
+        return 1;
     if (ui.page == PG_SEQ && ui.sub[PG_SEQ] == 2u)     /* the pattern's playhead: redrawn when the step changes (see seq_head_moved) */
         return 0;
     if (ui.page != PG_EDIT)
@@ -853,6 +855,205 @@ void app_splash(void)
     sp_strip(0, 120);
     sp_strip(120, 120);
 }
+
+/* ---- the HOME scene: the splash's moon over water, each track an element of it, moving with what plays ----
+ * bell: moons (the first full, the next ones crescents); texture: the wind, it agitates the water; pluck: stars;
+ * pad: purple haze; drone: a glow in the dark deep with bubbles. Drawn in the 240x162 middle area. */
+#define HS_HZ 84
+#define HS_DEEP 120                         /* the dark band the drone lives in (and the bubbles stay inside) */
+static uint8_t hs_act[NTRK], hs_last[NTRK], hs_agit;
+static int32_t hs_drift, hs_dir = 1;        /* the water's drift phase (1/256 rad) and its direction */
+static uint32_t hs_seed = 12345u, hs_t0;
+static struct { int16_t x, y16; uint8_t v, s, on; } hs_bub[12];
+static uint32_t hs_rnd(void)
+{
+    hs_seed ^= hs_seed << 13; hs_seed ^= hs_seed >> 17; hs_seed ^= hs_seed << 5;
+    return hs_seed;
+}
+static void row8(int32_t gy, int32_t r, int32_t g, int32_t b)   /* a dithered row from 8-bit channels */
+{
+    static const int8_t BY[16] = {-8, 0, -6, 2, 4, -4, 6, -2, -5, 3, -7, 1, 7, -1, 5, -3};
+    int32_t x;
+    r = r < 0 ? 0 : r > 255 ? 255 : r; g = g < 0 ? 0 : g > 255 ? 255 : g; b = b < 0 ? 0 : b > 255 ? 255 : b;
+    for (x = 0; x < 240; x++) {
+        int32_t d = BY[(gy & 3) * 4 + (x & 3)], rr = (r + d) >> 3, gg = (g + d) >> 2, bb = (b + d) >> 3;
+        rr = rr < 0 ? 0 : rr > 31 ? 31 : rr; gg = gg < 0 ? 0 : gg > 63 ? 63 : gg; bb = bb < 0 ? 0 : bb > 31 ? 31 : bb;
+        cv_px[(uint32_t)gy * cv_w + (uint32_t)x] = swap16((uint16_t)(rr << 11 | gg << 5 | bb));
+    }
+}
+static int32_t hs_fade(int32_t y)           /* 0..255: the water goes to black going down, where the title would be */
+{
+    return y <= 104 ? 0 : y >= 148 ? 255 : (y - 104) * 255 / 44;
+}
+static int32_t hs_wave(int32_t i, int32_t x, int32_t amp256)
+{
+    return HS_HZ + 6 + i * 6 + (int32_t)(fm_sinf((float)x * 0.05f + (float)i * 2.1f + (float)hs_drift * (1.0f / 256.0f)) * (1.0f + (float)i * 0.3f) * (float)amp256 * (1.0f / 256.0f) + 100.5f) - 100;
+}
+static void home_scene(void)
+{
+    uint32_t now = plat_ms(), dt = now - hs_t0, k, nb = 0, np = 0, nt = 0, haz = 0, pad = 0, drone = 0, ag = 0, i;
+    int32_t y, x, amp;
+    uint8_t cnt[NINST] = {0};
+    if (dt > 200u)
+        dt = 200u;
+    hs_t0 = now;
+    for (k = 0; k < NTRK; k++) {            /* each track's activity: a note starts it at full, it fades; held voices keep it up */
+        uint8_t n = trk_active[k];
+        uint32_t inst = sc.tp[k][TP_INST];
+        if (n > hs_last[k]) {
+            hs_act[k] = 255;
+            if (inst == I_TEXTURE && (hs_rnd() & 7u) < 3u)
+                hs_dir = -hs_dir;           /* the wind may turn round */
+        } else {
+            uint32_t floor_ = n && (inst == I_DRONE || inst == I_PAD) ? 150u : 0u;
+            uint32_t v = hs_act[k] > dt / 4u ? hs_act[k] - dt * (4u + hs_act[k] / 24u) / 32u : 0u;
+            hs_act[k] = (uint8_t)(v > floor_ ? v : floor_);
+            if (hs_act[k] > 250u)
+                hs_act[k] = 250;
+        }
+        hs_last[k] = n;
+        if (inst == I_TEXTURE && hs_act[k] > ag)
+            ag = hs_act[k];
+        if (inst == I_PAD && hs_act[k] > pad)
+            pad = hs_act[k];
+        if (inst == I_DRONE && hs_act[k] > drone)
+            drone = hs_act[k];
+        haz |= inst == I_PAD ? 1u : 0u;
+        nt += inst == I_TEXTURE;
+        np += inst == I_PAD;
+        nb += inst == I_BELL;
+    }
+    (void)nt; (void)np; (void)nb;
+    hs_agit = (uint8_t)(hs_agit + ((int32_t)ag - (int32_t)hs_agit) * (int32_t)(dt > 100u ? 100u : dt) / 160);
+    hs_drift += hs_dir * (int32_t)(dt * hs_agit / 100u);   /* the water moves only while the wind blows */
+    amp = 256 + (int32_t)hs_agit * 2;
+    cv_begin(240, 162, C_BLACK);
+    for (y = 0; y < 162; y++) {             /* the sky, the haze, the water fading to black */
+        int32_t r, g, b, t8;
+        if (y < HS_HZ) {
+            int32_t pf, hz;
+            t8 = y * 255 / HS_HZ;
+            r = 12 + (20 - 12) * t8 / 255; g = 10 + (57 - 10) * t8 / 255; b = 34 + (74 - 34) * t8 / 255;
+            pf = (40 + (haz ? 60 + (int32_t)pad / 4 : 0)) * (255 - t8) / 255;        /* purple at the top, more with a pad */
+            r += (77 - r) * pf / 255; g += (25 - g) * pf / 255; b += (77 - b) * pf / 255;
+            hz = y > HS_HZ - 18 ? (y - (HS_HZ - 18)) * (28 + (haz ? (int32_t)pad / 5 : 0)) / 18 : 0;   /* teal haze on the horizon */
+            r += (34 - r) * hz / 255; g += (170 - g) * hz / 255; b += (161 - b) * hz / 255;
+            row8(y, r, g, b);
+        } else if (y == HS_HZ) {
+            row8(y, 34, 170, 161);
+        } else {
+            int32_t f = hs_fade(y);
+            t8 = (y - HS_HZ) * 255 / (162 - HS_HZ);
+            r = 11 + (4 - 11) * t8 / 255; g = 82 + (27 - 82) * t8 / 255; b = 91 + (21 - 91) * t8 / 255;
+            row8(y, r * (255 - f) / 255, g * (255 - f) / 255, b * (255 - f) / 255);
+        }
+    }
+    for (k = 0, i = 0; k < NTRK; k++) {     /* the moons: one for each bell, in order: full, then crescents */
+        static const int8_t MX[3] = {120, 52, 188}, MY[3] = {58, 34, 28}, MR[3] = {13, 9, 7};
+        uint32_t v, a = hs_act[k];
+        int32_t cx, cy, r, j, ox, oy;
+        if (sc.tp[k][TP_INST] != I_BELL)
+            continue;
+        v = i++ % 3u;
+        cx = MX[v]; cy = MY[v]; r = MR[v];
+        glow_at(cx, cy, r * 3 > 30 ? 30 : r * 3, ACC3, 60u + a / 2u);
+        for (oy = -r; oy <= r; oy++)
+            for (ox = -r; ox <= r; ox++) {
+                int32_t cutx = ox - (v == 1u ? r * 55 / 100 : v == 2u ? r * 80 / 100 : 0), cuty = oy + 1, cr2 = v == 1u ? r * 9 / 10 : r * 95 / 100;
+                if (ox * ox + oy * oy > r * r + r / 2)
+                    continue;
+                if (v && cutx * cutx + cuty * cuty <= cr2 * cr2)
+                    continue;
+                cv_pset(cx + ox, cy + oy, RGB(201, 243, 238));
+            }
+        for (j = 0; j < 3 && a > 20u; j++) {    /* rings spreading from the strike */
+            int32_t rr = r + 3 + j * 5 * (300 - (int32_t)a) / 255, q;
+            for (q = 0; q < 64; q++)
+                light_px(cx + rr * cos96((uint32_t)q * 3u / 2u) / 100, cy - rr * sin96((uint32_t)q * 3u / 2u) / 100, a * (3u - (uint32_t)j) / 12u, 9, 56, 26);
+        }
+    }
+    for (k = 0, i = 0; k < NTRK; k++) {     /* stars: the plucks */
+        uint32_t a = hs_act[k], q, cntq;
+        uint32_t sd;
+        if (sc.tp[k][TP_INST] != I_PLUCK)
+            continue;
+        cntq = 34u + (i % 3u) * 22u;
+        sd = 7u + i * 13u;
+        i++;
+        for (q = 0; q < cntq; q++) {
+            int32_t sx, sy;
+            uint32_t tw;
+            sd = sd * 1103515245u + 12345u; sx = (int32_t)((sd >> 8) % 240u);
+            sd = sd * 1103515245u + 12345u; sy = (int32_t)((sd >> 8) % (HS_HZ - 14u));
+            tw = (uint32_t)(110 + SIN96[((now >> 5) * (1u + q % 3u) + q * 11u) % 96u]) ;
+            light_px(sx, sy, (50u + a * 110u / 255u) * tw / 210u, 24, 48, 24);
+        }
+    }
+    {   /* the water's waves, always there; the wind makes them taller and brighter. The moon's light on the crests */
+        int32_t rows = 6 + (int32_t)hs_agit / 100, j;
+        for (j = 0; j < rows; j++)
+            for (x = 0; x < 240; x++) {
+                int32_t wy = hs_wave(j, x, amp), f = hs_fade(wy);
+                light_px(x, wy, (uint32_t)((34 + hs_agit / 3) * (255 - f) / 255), 9, 56, 26);
+            }
+        for (k = 0, i = 0; k < NTRK; k++) {
+            static const int8_t MX[3] = {120, 52, 188};
+            uint32_t v, a = hs_act[k];
+            int32_t nr, mx;
+            if (sc.tp[k][TP_INST] != I_BELL)
+                continue;
+            v = i++ % 3u;
+            mx = MX[v];
+            nr = v == 0u ? 5 : 3;
+            for (j = 0; j < nr; j++) {
+                int32_t w = (v == 0u ? 30 : 16) * (8 - j) / 8, off = (j & 1 ? 1 : -1) * (3 + j);
+                for (x = mx + off - w; x <= mx + off + w; x++) {
+                    int32_t kk = 255 - (x > mx + off ? x - mx - off : mx + off - x) * 255 / w, wy = hs_wave(j, x, amp), f = hs_fade(wy);
+                    uint32_t i1 = (uint32_t)((140 + (int32_t)a * 100 / 255) * kk / 255 * (255 - f) / 255 * (10 - j) / 10);
+                    light_px(x, wy, i1, 25, 60, 29);
+                    light_px(x, wy + 1, i1 * 2u / 5u, 25, 60, 29);
+                }
+            }
+        }
+    }
+    {   /* the deep: a leviathan's glow rising from below the screen, bubbles only while the drone plays, inside the band */
+        uint32_t pw = 40u + drone * 3u / 4u + (uint32_t)(SIN96[(now >> 6) % 96u] + 100) / 10u;
+        int32_t cx = 120 + SIN96[(now >> 8) % 96u] / 4, cy = 215, R = 115, b;
+        for (y = HS_DEEP; y < 162; y++)
+            for (x = 0; x < 240; x++) {
+                int32_t dx = x - cx, dy = y - cy;
+                uint32_t d2 = (uint32_t)(dx * dx + dy * dy), r2 = (uint32_t)(R * R), q;
+                if (d2 >= r2)
+                    continue;
+                q = (r2 - d2) * 255u / r2;
+                light_px(x, y, q * q / 255u * pw / 255u, 9, 56, 26);
+            }
+        if (drone > 12u && (hs_rnd() & 255u) < drone / 3u) {
+            for (b = 0; b < 12; b++)
+                if (!hs_bub[b].on) {
+                    hs_bub[b].on = 1; hs_bub[b].x = (int16_t)(cx + (int32_t)(hs_rnd() % 110u) - 55); hs_bub[b].y16 = 162 * 16;
+                    hs_bub[b].v = (uint8_t)(9u + hs_rnd() % 9u); hs_bub[b].s = (uint8_t)(hs_rnd() & 1u);
+                    break;
+                }
+        }
+        for (b = 0; b < 12; b++) {
+            int32_t by, u;
+            if (!hs_bub[b].on)
+                continue;
+            hs_bub[b].y16 = (int16_t)(hs_bub[b].y16 - (int32_t)(hs_bub[b].v * dt / 60u));
+            by = hs_bub[b].y16 / 16;
+            u = (162 - by) * 255 / (162 - HS_DEEP);
+            if (u >= 215) {
+                hs_bub[b].on = 0;
+                continue;
+            }
+            light_px(hs_bub[b].x + (SIN96[((now >> 5) + (uint32_t)b * 17u) % 96u] * u / 255) / 40, by, (uint32_t)(255 - u * 6 / 5) * 3u / 4u, 22, 62, 30);
+            if (hs_bub[b].s)
+                light_px(hs_bub[b].x + 1, by, (uint32_t)(255 - u * 6 / 5) / 2u, 22, 62, 30);
+        }
+    }
+}
+
 static void draw(void)
 {
     /* the tonal voices (1-3) warm, the background voices (4, 5) cool */
@@ -1179,7 +1380,9 @@ middle:
         }
         cv_text(8, 60, &FONT_XS, "K1 PLACE   K2 LETTER", C_DIM);
         cv_text(8, 76, &FONT_XS, "OK SAVES THE NAME", C_DIM);
-    } else if (pg == PG_HOME && sub == 0u) {
+    } else if (pg == PG_HOME && sub == 0u) {   /* the scene (drawn whole, below) */
+        home_scene();
+    } else if (pg == PG_HOME && sub == 1u) {
         {
             int32_t gy;
             for (gy = 0; gy < 100; gy++)

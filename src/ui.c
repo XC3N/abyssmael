@@ -121,7 +121,7 @@ static uint32_t page_ref(uint32_t pg, uint32_t sub, uint32_t k)
 static const char *page_title(uint32_t pg, uint32_t sub)
 {
     static const char *const PT[3] = {"GENERATOR MOTIF", "EUCLID HITS", "STEP PATTERN"};
-    if (pg == PG_HOME && sub == 1u && sleep_left_s()) {   /* the timer running: the time left */
+    if (pg == PG_HOME && sub == 2u && sleep_left_s()) {   /* the timer running: the time left */
         static char b[24];
         uint32_t s = sleep_left_s();
         char n[8];
