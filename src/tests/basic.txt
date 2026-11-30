@@ -422,12 +422,11 @@ wait 40
 tapkey b8
 wait 40
 
-# SEL held + a key: that key is the new root, at the next bar; it does not sound
-press SEL
+# on the SEL page, a key is the new root, at the next bar; it does not sound
+tap SEL
 wait 40
+expect page 90
 tapkey w0
-wait 40
-release SEL
 wait 5000
 expect key 5
 

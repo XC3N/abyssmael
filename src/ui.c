@@ -773,7 +773,8 @@ static void input(void)
     uint32_t keys = plat_keys(), btn = plat_buttons(), k, pressed = keys & ~ui.keys, released = ui.keys & ~keys;
     int32_t e;
     for (k = 0; k < NKEYS; k++) {
-        uint32_t bit = 1u << k, wi = 99, bi = 99, j;
+        uint32_t bit = 1u << k, wi = 99, bi = 99, j, ra, rt;
+        const char *rl;
         if (!((pressed | released) & bit))
             continue;
         for (j = 0; j < 16u; j++)
@@ -782,7 +783,8 @@ static void input(void)
         for (j = 0; j < 11u; j++)
             if (BK[j] == k)
                 bi = j;
-        if ((btn & (1u << B_SEL)) && (pressed & bit)) {   /* SEL held: the key is the new root, at the next bar (at once when stopped); it does not sound */
+        if (ui.page == PG_SCALE && ui.sub[PG_SCALE] == 0u && (pressed & bit) &&
+            (bi >= 11u || slot(bi, &ra, &rl, &rt) == S_NONE)) {   /* on the SEL page: a key is the new root, at the next bar (at once when stopped); it does not sound */
             uint32_t pc = (5u + k) % 12u;      /* the keys run chromatically from F (note 53) */
             key_request(pc, 0);
             ui.selk |= bit;
