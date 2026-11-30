@@ -11,12 +11,13 @@ static struct {
     uint8_t prev_page, mix_mode;         /* the page MIX came from; MIX's black keys: 0 mute, 1 solo */
     uint32_t mix_at;                     /* when the MIX key went down (held long: MIX only while held) */
     uint8_t wk1;                         /* the pattern page's white key down, plus one */
+    uint8_t dlast;                       /* the last SYNC value, for FREE and back */
     uint8_t cursor, adv;                 /* SEQ 3: the hit / step the white keys write into; adv: move on after a write */
     uint32_t wk_at;                      /* when the held white key went down */
     int8_t hold_step;                    /* SEQ 3, STEP: the white key held (K1 sets its note), -1 none */
     uint8_t hold_turned;
     int32_t knote[NKEYS];                /* the note each key started (so a key's note off finds it) */
-    uint8_t redraw;
+    uint8_t redraw, mid_only;            /* mid_only: the redraw is an animation frame (no header or footer) */
     uint8_t cpu_max, cpu_avg;            /* BUILD AND CPU page: the highest load seen, and a slow average */
     uint8_t pk[5];                       /* ... and the highest of each stage (S, B, V, F, R): held until K1 is turned */
     uint32_t cpu_at;
@@ -65,24 +66,32 @@ static void proj_name(uint32_t n, char *t)   /* its name, 8 characters at most *
     }
 }
 
-void app_say(const char *a, const char *b)
+static void say_show(const char *a, const char *b, int show);
+void app_say(const char *a, const char *b) { say_show(a, b, 1); }
+/* said aloud (the announcer) but not shown in the header: for switching pages and tracks, which the screen shows already */
+static void app_say_quiet(const char *a, const char *b) { say_show(a, b, 0); }
+static void say_show(const char *a, const char *b, int show)
 {
     uint32_t i;
     char t[48];
-    for (i = 0; i < 23u && a && a[i]; i++)
-        ui.msg[0][i] = a[i];
-    ui.msg[0][i] = 0;
-    for (i = 0; i < 23u && b && b[i]; i++)
-        ui.msg[1][i] = b[i];
-    ui.msg[1][i] = 0;
-    ui.msg_until = plat_ms() + 1300u;
+    if (show) {
+        for (i = 0; i < 23u && a && a[i]; i++)
+            ui.msg[0][i] = a[i];
+        ui.msg[0][i] = 0;
+        for (i = 0; i < 23u && b && b[i]; i++)
+            ui.msg[1][i] = b[i];
+        ui.msg[1][i] = 0;
+        ui.msg_until = plat_ms() + 1300u;
+    }
     ui.redraw = 1;
     if (ann_on()) {
         t[0] = 0;
-        text_cat(t, ui.msg[0]);
-        if (ui.msg[1][0]) {
+        for (i = 0; i < 23u && a && a[i]; i++)
+            t[i] = a[i];
+        t[i] = 0;
+        if (b && b[0]) {
             text_cat(t, " ");
-            text_cat(t, ui.msg[1]);
+            text_cat(t, b);
         }
         ann_say(t, 0, ANN_NOW);
     }
@@ -91,6 +100,8 @@ void app_say(const char *a, const char *b)
 /* a page's value k: SEQ 2 and 3 show the track's mode's values */
 static uint32_t page_ref(uint32_t pg, uint32_t sub, uint32_t k)
 {
+    if (pg == PG_FX && sub == 1u && k == 0u)   /* the delay: K1 is TIME, or with SYNC its note length */
+        return 0x64u;
     if (pg == PG_SEQ && sub == 2u && sc.tp[cur_trk][TP_SMODE] == 1u) {   /* the pattern page: K1 the cursor, then what shapes it */
         static const uint8_t PAT_REF[4] = {0x62, TP_EROT, TP_EDIR, TP_ECHANCE};
         return PAT_REF[k];
@@ -101,7 +112,7 @@ static uint32_t page_ref(uint32_t pg, uint32_t sub, uint32_t k)
     }
     if (pg == PG_SEQ && sub > 0u)
         return MODE_REF[sc.tp[cur_trk][TP_SMODE]][k];
-    if (pg == PG_ENV && sub == 1u && sc.tp[cur_trk][TP_INST] == I_BELL) {   /* the bell: the filter's own envelope */
+    if (pg == PG_ENV && sub == 1u) {   /* the filter's own envelope */
         static const uint8_t FE[4] = {TP_FATK, TP_FDEC, TP_FSUS, TP_FREL};
         return FE[k];
     }
@@ -142,28 +153,61 @@ static const pdesc_t PSD[4] = {{"SCALE MODE", 0, 1, K_ENUM, 1, OFF_ON}, {"KEYS O
                                {"CURSOR", 0, 15, K_POS1, 1, 0}, {"ADVANCE", 0, 1, K_ENUM, 1, OFF_ON}};
 static const pdesc_t *ref_desc(uint32_t ref)
 {
+    if (ref == 0x64u)
+        return &GPD[GP_DTIME];
     return ref >= 0x60u && ref < 0x64u ? &PSD[ref - 0x60u] : ref & 0x80u ? &GPD[ref & 0x7Fu] : &TPD[ref];
 }
 static uint8_t *ref_ptr(uint32_t ref)
 {
     if (ref >= 0x60u && ref < 0x64u)
         return ref == 0x60u ? (uint8_t *)&scale_mode : ref == 0x61u ? &ui.oct : ref == 0x62u ? &ui.cursor : &ui.adv;
+    if (ref == 0x64u)
+        return &sc.gp[GP_DTIME];
     return ref & 0x80u ? &sc.gp[ref & 0x7Fu] : &sc.tp[cur_trk][ref];
 }
 static const char *ref_name(uint32_t ref)
 {
     const pdesc_t *d = ref_desc(ref);
+    if (ref == 0x64u)
+        return sc.gp[GP_DSYNC] ? "NOTE" : "TIME (MS)";
     if (d->kind == K_INSTP)
         return INST_P[sc.tp[cur_trk][TP_INST]][ref - TP_P0];
     return d->name;
 }
+static const char *const BELL_RATIO[8] = {"0.5", "1", "1.41", "2", "2.76", "3.5", "4.2", "5.4"};   /* the engine's eight ratios (engines.c I_BELL) */
+#define IS_BELL_RATIO(ref) ((ref) == TP_P0 && sc.tp[cur_trk][TP_INST] == I_BELL)
 static void ref_text(uint32_t ref, char *t)
 {
     const pdesc_t *d = ref_desc(ref);
     uint32_t v = *ref_ptr(ref);
     t[0] = 0;
+    if (ref == 0x64u) {                      /* the delay's timing: milliseconds, or the note */
+        if (sc.gp[GP_DSYNC]) {
+            text_cat(t, DSYNC_NAME[sc.gp[GP_DSYNC] % 13u]);
+        } else {
+            int_text((int32_t)(20.0f + 720.0f * (float)sc.gp[GP_DTIME] / 100.0f + 0.5f), t);
+        }
+        return;
+    }
+    if (IS_BELL_RATIO(ref)) {                /* the bell's RATIO: the value it plays, one of eight */
+        text_cat(t, BELL_RATIO[(v * 7u + 50u) / 100u]);
+        return;
+    }
+    if (ref == TP_EROT)                      /* ROTATE only counts up to the steps: 15 on 12 steps is 3 */
+        v %= sc.tp[cur_trk][TP_ELEN];
     switch (d->kind) {
-    case K_ENUM: text_cat(t, d->names[v]); break;
+    case K_ENUM:
+        if ((ref == TP_L1TGT || ref == TP_L2TGT) && v >= 4u) {   /* SOUND A / B: the name of that instrument's 1st / 5th value */
+            const char *nm = INST_P[sc.tp[cur_trk][TP_INST]][(v - 4u) * 4u];
+            uint32_t i;
+            for (i = 0; nm[i] && i < 9u; i++) {
+                char c[2] = {nm[i], 0};
+                text_cat(t, c);
+            }
+        } else {
+            text_cat(t, d->names[v]);
+        }
+        break;
     case K_OCT: int_text((int32_t)v - 3, t); break;
     case K_NOTE: text_cat(t, NOTE_NAME[v % 12u]); break;
     case K_POS1: int_text((int32_t)v + 1, t); break;
@@ -180,9 +224,20 @@ static void ref_text(uint32_t ref, char *t)
     default: int_text((int32_t)v, t); break;
     }
 }
+static uint32_t seq_count(uint32_t t);
 static uint32_t ref_frac(uint32_t ref)   /* 0..200: the bar */
 {
     const pdesc_t *d = ref_desc(ref);
+    if (ref == 0x64u && sc.gp[GP_DSYNC])
+        return ((sc.gp[GP_DSYNC] - 1u) / 3u) * 200u / 3u;
+    if (ref == 0x62u) {                      /* the cursor: full on the last step or hit */
+        uint32_t n = seq_count(cur_trk);
+        return n > 1u ? (ui.cursor < n ? ui.cursor : n - 1u) * 200u / (n - 1u) : 0u;
+    }
+    if (ref == TP_EROT) {
+        uint32_t n = sc.tp[cur_trk][TP_ELEN];
+        return n > 1u ? sc.tp[cur_trk][TP_EROT] % n * 200u / (n - 1u) : 0u;
+    }
     return d->hi > d->lo ? (uint32_t)(*ref_ptr(ref) - d->lo) * 200u / (uint32_t)(d->hi - d->lo) : 0u;
 }
 
@@ -192,6 +247,24 @@ static void ref_turn(uint32_t ref, int32_t e)
     uint8_t *p = ref_ptr(ref);
     int32_t v = clamp((int32_t)*p + e * (int32_t)d->step, d->lo, d->hi);
     char t[16];
+    if (ref == 0x64u && sc.gp[GP_DSYNC]) {   /* the note, the feel kept */
+        int32_t n = clamp((int32_t)(sc.gp[GP_DSYNC] - 1u) / 3 + e, 0, 3), f = (int32_t)(sc.gp[GP_DSYNC] - 1u) % 3;
+        v = 1 + n * 3 + f;
+        if (v == (int32_t)sc.gp[GP_DSYNC])
+            return;
+        sc.gp[GP_DSYNC] = (uint8_t)v;
+        sc_dirty = 1;
+        ui.redraw = 1;
+        return;
+    }
+    if (IS_BELL_RATIO(ref)) {                /* eight steps, each stored at its own centre */
+        int32_t n = clamp((int32_t)((*p * 7u + 50u) / 100u) + e, 0, 7);
+        v = (n * 100 + 3) / 7;
+    }
+    if (ref == TP_EROT) {                    /* ROTATE runs 0 to steps - 1, from where it shows */
+        int32_t n = (int32_t)sc.tp[cur_trk][TP_ELEN];
+        v = clamp((int32_t)(*p % (uint32_t)n) + e, 0, n - 1);
+    }
     if (d->kind == K_SLEEP) {                /* OFF, then 5 to 120 minutes in fives (GP_SLEEP 1, 5, 9 ... 97) */
         int32_t m = clamp((int32_t)sleep_minutes(*p) + e * 5, 0, 120);
         v = m ? (m / 5 - 1) * 4 + 1 : 0;
@@ -204,13 +277,13 @@ static void ref_turn(uint32_t ref, int32_t e)
     if (ref == G(GP_THEME))
         palette_set(sc.gp[GP_THEME]);
     ref_text(ref, t);
-    app_say(ref_name(ref), t);
+    app_say_quiet(ref_name(ref), t);
 }
 
 /* how many pages a button has now: EDIT has a third for the bell (its filter) */
 static uint32_t pg_n(uint32_t pg)
 {
-    return pg == PG_EDIT && sc.tp[cur_trk][TP_INST] == I_BELL ? 3u : PG_N[pg];
+    return pg == PG_EDIT ? 3u : PG_N[pg];
 }
 static void page_open(uint32_t pg, int sub)
 {
@@ -229,7 +302,7 @@ static void page_open(uint32_t pg, int sub)
         char n[4] = {' ', (char)('1' + sub), 0, 0};
         text_cat(t, n);
     }
-    app_say(t, page_title(pg, (uint32_t)sub));
+    app_say_quiet(t, page_title(pg, (uint32_t)sub));
 }
 
 static void track_pick(uint32_t t)
@@ -238,7 +311,7 @@ static void track_pick(uint32_t t)
     char n[2] = {(char)('1' + t), 0};
     cur_trk = (uint8_t)t;
     text_cat(s, n);
-    app_say(s, INST_NAME[sc.tp[t][TP_INST]]);
+    app_say_quiet(s, INST_NAME[sc.tp[t][TP_INST]]);
 }
 
 static int32_t scale_key_note(uint32_t wi)
@@ -254,9 +327,9 @@ static int32_t scale_key_note(uint32_t wi)
  * HOME: PLAY, LATCH. MIX: the five track keys mute or solo (MUTE and SOLO say which), clear the mutes, clear the solos.
  * SAV: LOAD, NEW, SAVE, DEL, NAME (page 1); OK, <, >, SPACE, LIST (page 2). A button's pages are the button again. */
 enum { S_NONE, S_TRK, S_INST, S_ENV, S_LFO, S_SEQ, S_ARP, S_SEND,
-       S_PLAY, S_LATCH, S_MMODE, S_MTRK, S_MCLR, S_SCLR, S_MIX,
+       S_PLAY, S_LATCH, S_RECL, S_RECS, S_MMODE, S_MTRK, S_MCLR, S_SCLR, S_MIX,
        S_SMODE, S_RAND, S_REST,
-       S_PLOAD, S_PNEW, S_PSAVE, S_PDEL, S_PNAME, S_NOK, S_NPREV, S_NNEXT, S_NSPC, S_NLIST };
+       S_DSYNC, S_PLOAD, S_PNEW, S_PSAVE, S_PDEL, S_PNAME, S_NOK, S_NPREV, S_NNEXT, S_NSPC, S_NLIST };
 static const char *const TRK_LBL[NTRK] = {"BEL", "PLK", "PAD", "DRN", "TEX"};
 static const char *const INST_SHORT[NINST] = {"DRN", "PAD", "BEL", "PLK", "TEX"};
 static const char *const INST_3[NINST] = {"DRN", "PAD", "BEL", "PLK", "TEX"};
@@ -286,22 +359,24 @@ static uint32_t slot(uint32_t bi, uint32_t *arg, const char **lbl, uint32_t *lit
         *arg = bi;
         *lbl = TRK_LBL[bi];
         if (pg == PG_MIX) {
-            *lit = ui.mix_mode ? sc.tp[bi][TP_SOLO] : sc.tp[bi][TP_MUTE];
+            *lit = ui.mix_mode == 2u ? bi == cur_trk : ui.mix_mode ? sc.tp[bi][TP_SOLO] : sc.tp[bi][TP_MUTE];
             return S_MTRK;
         }
         *lit = bi == cur_trk;
         return S_TRK;
     }
     if (pg == PG_HOME)
+    {
+        if (c == 2u) { *lbl = "LIVE"; *lit = rec_mode == 1u; return S_RECL; }
+        if (c == 3u) { *lbl = "STEP"; *lit = rec_mode == 2u; return S_RECS; }
         return c < 2u ? (*lbl = c ? "LTC" : "PLY", *lit = c ? latch : playing, c ? S_LATCH : S_PLAY) : S_NONE;
+    }
     if (pg == PG_MIX) {
-        static const char *const ML[4] = {"MUTE", "SOLO", "CLRM", "CLRS"};
-        static const uint8_t MA[4] = {S_MMODE, S_MMODE, S_MCLR, S_SCLR};
-        if (c > 3u)
-            return S_NONE;
+        static const char *const ML[5] = {"SEL", "MUTE", "SOLO", "CLRM", "CLRS"};
+        static const uint8_t MA[5] = {S_MMODE, S_MMODE, S_MMODE, S_MCLR, S_SCLR};
         *lbl = ML[c];
-        *arg = c;
-        *lit = c < 2u && ui.mix_mode == c;
+        *arg = c == 0u ? 2u : c - 1u;                         /* the track keys' mode: 2 select, 0 mute, 1 solo */
+        *lit = c < 3u && ui.mix_mode == *arg;
         return MA[c];
     }
     if (pg == PG_SAV) {
@@ -347,6 +422,15 @@ static uint32_t slot(uint32_t bi, uint32_t *arg, const char **lbl, uint32_t *lit
         return S_RAND;
     case PG_ARP: *lbl = ARP_LBL[c]; *lit = c == 0u ? !p[TP_ARPON] : p[TP_ARPON] && p[TP_ARPPAT] == c - 1u; return S_ARP;
     case PG_FX:
+        if (sub == 1u) {                     /* the delay: FREE or SYNC, and the feel of the note */
+            static const char *const DL[5] = {"STR", "DOT", "TRI", "SYNC", "FREE"};
+            static const uint8_t DA[5] = {2, 3, 4, 1, 0};     /* the groups of the keys: [STR DOT TRI] [SYNC FREE] */
+            uint32_t d = sc.gp[GP_DSYNC], a = DA[c];
+            *arg = a;
+            *lbl = DL[c];
+            *lit = a == 0u ? d == 0u : a == 1u ? d != 0u : d != 0u && (d - 1u) % 3u == a - 2u;
+            return S_DSYNC;
+        }
         *lbl = SEND_LBL[c];
         *lit = p[TP_DSEND] == SEND_SET[c][0] && p[TP_RSEND] == SEND_SET[c][1];
         return S_SEND;
@@ -421,6 +505,26 @@ static void play_toggle(void)
                 vc[i].stage = 4;
     app_say(playing ? "PLAYING" : "STOPPED", "");
 }
+/* REC: note entry. LIVE: seq.c writes what is played; STEP: the white keys write at the cursor on SEQ 3. Same mode again = off */
+static void rec_set(uint32_t m)
+{
+    if (rec_mode == m) {
+        rec_mode = 0;
+        app_say("REC", "OFF");
+        return;
+    }
+    if (sc.tp[cur_trk][TP_SMODE] == 0u) {
+        app_say("SWITCH TRACK TO", "EUCL OR STEP");
+        return;
+    }
+    rec_mode = (uint8_t)m;
+    if (m == 2u) {
+        page_open(PG_SEQ, 2);
+        app_say("REC STEP", "KEYS WRITE");
+    } else {
+        app_say("REC LIVE", playing ? "PLAY KEYS" : "PRESS PLAY");
+    }
+}
 static void latch_toggle(void)
 {
     uint32_t i;
@@ -448,7 +552,7 @@ static void mix_open(void)
     if (ui.page != PG_MIX)
         ui.prev_page = ui.page;
     ui.page = PG_MIX;
-    app_say("MIX", ui.mix_mode ? "SOLO" : "MUTE");
+    app_say("MIX", ui.mix_mode == 2u ? "SELECT" : ui.mix_mode ? "SOLO" : "MUTE");
 }
 static void mix_close(void)
 {
@@ -474,7 +578,7 @@ static void note_enter(uint32_t wi)
         sc.son[cur_trk] |= (uint16_t)(1u << ui.cursor);
     }
     sc_dirty = 1;
-    if (ui.adv)                              /* the setting: move on after a write */
+    if (ui.adv || rec_mode)                  /* the setting (always while REC is armed): move on after a write */
         ui.cursor = (uint8_t)((ui.cursor + 1u) % seq_count(cur_trk));
 }
 
@@ -593,6 +697,22 @@ static void black_key(uint32_t bi, int down)
         sc_dirty = 1;
         app_say("SENDS", SEND_LBL[arg]);
         break;
+    case S_DSYNC: {                          /* 0 FREE, 1 SYNC, 2 to 4 the feel: straight, dotted, triplet (and SYNC on) */
+        uint32_t d = sc.gp[GP_DSYNC];
+        if (arg == 0u) {
+            if (d)
+                ui.dlast = (uint8_t)d;
+            sc.gp[GP_DSYNC] = 0;
+        } else if (arg == 1u) {
+            sc.gp[GP_DSYNC] = d ? (uint8_t)d : ui.dlast ? ui.dlast : 7u;
+        } else {
+            uint32_t base = d ? d : ui.dlast ? ui.dlast : 7u;
+            sc.gp[GP_DSYNC] = (uint8_t)(1u + (base - 1u) / 3u * 3u + (arg - 2u));
+        }
+        sc_dirty = 1;
+        app_say_quiet("DELAY", DSYNC_NAME[sc.gp[GP_DSYNC]]);
+        break;
+    }
     case S_PLOAD:
         if (ui.proj < NFACT || proj_saved(ui.proj)) {
             char nm[12];
@@ -624,8 +744,14 @@ static void black_key(uint32_t bi, int down)
     case S_NLIST: page_open(PG_SAV, 0); break;
     case S_PLAY: play_toggle(); break;
     case S_LATCH: latch_toggle(); break;
-    case S_MMODE: ui.mix_mode = (uint8_t)arg; app_say("TRACK KEYS", arg ? "SOLO" : "MUTE"); break;
+    case S_RECL: rec_set(1u); break;
+    case S_RECS: rec_set(2u); break;
+    case S_MMODE: ui.mix_mode = (uint8_t)arg; app_say("TRACK KEYS", arg == 2u ? "SELECT" : arg ? "SOLO" : "MUTE"); break;
     case S_MTRK:
+        if (ui.mix_mode == 2u) {             /* SEL: the key picks the track */
+            track_pick(arg);
+            break;
+        }
         t = ui.mix_mode ? TP_SOLO : TP_MUTE;
         sc.tp[arg][t] ^= 1u;
         sc_dirty = 1;
@@ -724,12 +850,15 @@ static void input(void)
             play_toggle();
             break;
         case B_REC:
-            latch_toggle();
+            if (rec_mode) { rec_mode = 0; app_say("REC", "OFF"); } else rec_set(1u);
             break;
         case B_OCTDN:
         case B_OCTUP: {
             char t[4];
-            ui.oct = (uint8_t)clamp((int32_t)ui.oct + (k == B_OCTUP ? 1 : -1), 0, 6);
+            if ((btn & (1u << B_OCTUP)) && (btn & (1u << B_OCTDN)))
+                ui.oct = 3;                  /* both buttons: back to the default octave */
+            else
+                ui.oct = (uint8_t)clamp((int32_t)ui.oct + (k == B_OCTUP ? 1 : -1), 0, 6);
             ui.oct_at = plat_ms();
             int_text((int32_t)ui.oct - 3, t);
             app_say("KEYS OCTAVE", t);
@@ -776,8 +905,8 @@ static void input(void)
                 continue;
             }
             if (k == 0u && ui.page == PG_SEQ && ui.sub[PG_SEQ] == 2u && sc.tp[cur_trk][TP_SMODE]) {   /* K1: the cursor */
-                int32_t cnt = (int32_t)seq_count(cur_trk), c = ((int32_t)ui.cursor + e) % cnt;
-                ui.cursor = (uint8_t)(c < 0 ? c + cnt : c);
+                int32_t cnt = (int32_t)seq_count(cur_trk), c = clamp((int32_t)ui.cursor + e, 0, cnt - 1);   /* stops at the first and last */
+                ui.cursor = (uint8_t)c;
                 ui.redraw = 1;
                 continue;
             }
@@ -800,6 +929,8 @@ static void input(void)
                 ui.redraw = 1;
                 continue;
             }
+            if (ui.page == PG_ARP && ui.sub[PG_ARP] == 2u && cur_trk >= 3u)   /* REVENANT is for tracks 1-3 */
+                continue;
             ref_turn(page_ref(ui.page, ui.sub[ui.page], k), e);
         }
     if (ui.sub[PG_EDIT] >= pg_n(PG_EDIT))
@@ -815,27 +946,32 @@ static void input(void)
     {   /* the lights: the page's button, PLAY, SEL, REC, SAVE; in scale mode the black keys show the track, page,
          * mute and solo, and the white keys glow */
         uint32_t lb = btn | (PG_BTN[ui.page] < NB ? 1u << PG_BTN[ui.page] : 0u), lk = keys, dk = 0, latched = 0;
-        if (playing)
-            lb |= 1u << B_PLAY;
+        lb |= playing ? LED_PLAY_GREEN : 1u << B_PLAY;     /* PLAY: green while playing, red when stopped */
         if (scale_mode)
             lb |= 1u << B_SEL;
-        if (latch)
+        if (latch || rec_mode)
             lb |= 1u << B_REC;
         if (sc_dirty)
             lb |= 1u << B_SAVE;
-        {   /* OCT- and OCT+: both light when the octave changes, then the key of the side blinks the shift (once per step) */
-            uint32_t ph = plat_ms() - ui.oct_at, o = ui.oct > 3u ? ui.oct - 3u : 3u - ui.oct, bit = 1u << (ui.oct > 3u ? B_OCTUP : B_OCTDN);
-            if (ui.oct_at && ph < 700u)
-                lb |= (1u << B_OCTUP) | (1u << B_OCTDN);
-            else if (o) {
-                uint32_t cyc = (ph - 700u) % (o * 400u + 1600u);
-                if (cyc < o * 400u && cyc % 400u < 200u)
-                    lb |= bit;
+        {   /* OCT- / OCT+, as on other keyboards: both dark at the default octave; one octave off, the key of that side
+             * lit; two, it flashes twice; three, three times, a pause, and again. The LEDs' bits are the buttons' the other way round. */
+            uint32_t o = ui.oct > 3u ? ui.oct - 3u : 3u - ui.oct, lit = 0;
+            const uint32_t up = 1u << B_OCTDN, dn = 1u << B_OCTUP, side = ui.oct > 3u ? up : dn;
+            if (o == 0u) {
+                lit = 0;                     /* both dark: the default octave */
+            } else if (o == 1u) {
+                lit = side;
+            } else {
+                uint32_t cyc = plat_ms() % (o * 240u + 800u);
+                if (cyc < o * 240u && cyc % 240u < 120u)
+                    lit = side;
             }
+            lb |= lit;
         }
         for (k = 0; k < NKEYS; k++)
             latched |= (uint32_t)ui.latched[k] << k;
         lk |= latched;
+        if (rec_dirty) { sc_dirty = 1; rec_dirty = 0; }
         if (scale_mode) {
             uint32_t len = SCALE_LEN[sc.gp[GP_SCALE]];
             for (k = 0; k < 11u; k++) {          /* the black keys: lit when on, glowing when they do something */

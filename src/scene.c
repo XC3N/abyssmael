@@ -88,6 +88,7 @@ static void scene_factory(scene_t *s, uint32_t n)
         p[TP_ACCENT] = 30;
         p[TP_ARPRATE] = 1;
         p[TP_ARPGATE] = 50;
+        p[TP_RVLAG] = 40, p[TP_RVWARP] = 40, p[TP_RVLOOSE] = 50, p[TP_RVHAUNT] = 50, p[TP_RVLEN] = 45;   /* REVENANT is off (AMOUNT 0) until turned up */
         p[TP_LEVEL] = GEN[inst][4];
         p[TP_PAN] = (uint8_t)(t & 1u ? 35 + 5 * t : 65 - 5 * t);
         p[TP_DSEND] = GEN[inst][5];
