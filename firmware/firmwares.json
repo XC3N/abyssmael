@@ -120,13 +120,13 @@
         },
         {
           "label": "test",
-          "version": "0.6.271 (test)",
-          "commit": "dcc86ca",
+          "version": "0.6.273 (test)",
+          "commit": "cd92bc4",
           "built": "2026-11-30",
           "file": "abyssmael/test/test/abyssmael.fwsc",
-          "sha256": "65a4ad685d1c8be516629ec5d3de3e8cc2666c70a0813ab90079c2eee657f795",
+          "sha256": "9c64f9ec869331990e5cc63f21cc4ef3a335e02e9fa66f4f8097d1989c6f2a6d",
           "wasm": "abyssmael/test/test/sim.wasm",
-          "wasmSha256": "5b2896f178edb1ea29abe72f2c24907bdacbeb3e9f0a979c292be4368bd91f49",
+          "wasmSha256": "373edbc3f44e107163b85e54bc71da8bee11e7b1f3b87387e1ed939688633113",
           "notes": "main plus the open PRs (#13, #12, #11, #9, #8, #7, #6), merged as branch test-build"
         }
       ]
