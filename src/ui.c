@@ -285,8 +285,11 @@ static void ref_turn(uint32_t ref, int32_t e)
 /* how many pages a button has now: EDIT has a third for the bell (its filter) */
 static uint32_t pg_n(uint32_t pg)
 {
+    if (pg == PG_SEQ && !sc.tp[cur_trk][TP_SMODE])   /* GEN's values are on page 2; the pattern page is for EUCL and STEP */
+        return 2u;
     return pg == PG_EDIT ? 3u : PG_N[pg];
 }
+static uint8_t qr_stale;                 /* the SAV page 3 (the scene as a QR) has to be built and drawn */
 static void page_open(uint32_t pg, int sub)
 {
     char t[24];
@@ -298,6 +301,8 @@ static void page_open(uint32_t pg, int sub)
         ui.proj = am_store.cur < NLIST ? am_store.cur : (uint8_t)NFACT;
     ui.page = (uint8_t)pg;
     ui.sub[pg] = (uint8_t)sub;
+    if (pg == PG_SAV && sub == 2)
+        qr_stale = 1;
     t[0] = 0;
     text_cat(t, PG_NAME[pg]);
     if (pg_n(pg) > 1u) {
@@ -312,6 +317,8 @@ static void track_pick(uint32_t t)
     char s[24] = "TRACK ";
     char n[2] = {(char)('1' + t), 0};
     cur_trk = (uint8_t)t;
+    if (!sc.tp[t][TP_SMODE] && ui.sub[PG_SEQ] > 1u)
+        ui.sub[PG_SEQ] = 1u;
     text_cat(s, n);
     app_say_quiet(s, INST_NAME[sc.tp[t][TP_INST]]);
 }
@@ -658,6 +665,8 @@ static void black_key(uint32_t bi, int down)
         if (p[TP_SMODE] != arg) {
             p[TP_SMODE] = (uint8_t)arg;
             seq_pos[cur_trk] = 0;
+            if (!arg && ui.sub[PG_SEQ] > 1u)
+                ui.sub[PG_SEQ] = 1u;
             sc_dirty = 1;
         }
         app_say("SEQ MODE", SEQ_MODE[arg]);
@@ -796,8 +805,7 @@ static void input(void)
     uint32_t keys = plat_keys(), btn = plat_buttons(), k, pressed = keys & ~ui.keys, released = ui.keys & ~keys;
     int32_t e;
     for (k = 0; k < NKEYS; k++) {
-        uint32_t bit = 1u << k, wi = 99, bi = 99, j, ra, rt;
-        const char *rl;
+        uint32_t bit = 1u << k, wi = 99, bi = 99, j;
         if (!((pressed | released) & bit))
             continue;
         for (j = 0; j < 16u; j++)
@@ -807,7 +815,7 @@ static void input(void)
             if (BK[j] == k)
                 bi = j;
         if (ui.page == PG_SCALE && ui.sub[PG_SCALE] == 0u && (pressed & bit) &&
-            (bi >= 11u || slot(bi, &ra, &rl, &rt) == S_NONE)) {   /* on the SEL page: a key is the new root, at the next bar (at once when stopped); it does not sound */
+            bi != 10u) {   /* the whole keyboard, only MIX keeps its job */   /* on the SEL page: a key is the new root, at the next bar (at once when stopped); it does not sound */
             uint32_t pc = (5u + k) % 12u;      /* the keys run chromatically from F (note 53) */
             key_request(pc, 0);
             ui.selk |= bit;

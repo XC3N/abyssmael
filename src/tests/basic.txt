@@ -108,10 +108,16 @@ tap SEQ
 wait 40
 tap SEQ
 wait 40
-expect page 42
+# GEN has two pages (no separate motif page); it wraps back
+expect page 40
 tapkey b6
 wait 40
 expect smode 1
+tap SEQ
+wait 40
+tap SEQ
+wait 40
+expect page 42
 shot euclid.png
 expect cursor 0
 tapkey w4
@@ -214,11 +220,14 @@ tapkey b1
 wait 40
 tap SEQ
 wait 40
-expect page 42
-# STEP: white keys are the steps
+expect page 41
+# STEP: white keys are the steps; the pattern page is the third
 tapkey b7
 wait 40
 expect smode 2
+tap SEQ
+wait 40
+expect page 42
 expect son 18761
 key w1 down
 wait 400
@@ -242,6 +251,7 @@ expect smode 0
 # FX page 3 through its key
 tap FX
 wait 40
+shot fx_mix.png
 tap FX
 wait 40
 tap FX
@@ -340,6 +350,10 @@ spin K2 3
 wait 40
 shot sav_name.png
 tap SAVE
+wait 100
+expect page 102
+shot sav_qr.png
+tap SAVE
 wait 40
 expect page 100
 expect proj 4
@@ -405,6 +419,9 @@ wait 40
 tapkey b7
 wait 40
 expect smode 2
+tap SEQ
+wait 40
+expect page 42
 spin K1 -9
 wait 40
 expect cursor 0
