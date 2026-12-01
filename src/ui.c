@@ -494,6 +494,7 @@ static void proj_save(void)
             am_store.name[n - NFACT][i] = *src ? *src++ : ' ';
     }
     am_store.slot[n - NFACT] = sc;
+    am_store.slot[n - NFACT].gp[GP_SLEEP] = 0;   /* the sleep timer is not part of a project */
     am_store.saved |= (uint8_t)(1u << (n - NFACT));
     am_store.cur = (uint8_t)n;
     ui.proj = (uint8_t)n;

@@ -165,6 +165,7 @@ static void scene_use(uint32_t n)
         scene_factory(&s, NFACT);
     if (!scene_ok(&s))
         scene_factory(&s, n < NFACT ? n : NFACT);
+    s.gp[GP_SLEEP] = 0;                      /* a project never carries the sleep timer */
     sc = s;
     am_store.cur = (uint8_t)n;
     palette_set(sc.gp[GP_THEME]);
