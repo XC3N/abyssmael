@@ -14,7 +14,30 @@ voice_t vc[NVOICE];
 static int16_t ks_buf[NVOICE][KS_LEN] PLAT_POOL;
 static uint32_t voice_age;
 
+/* The CPU guard (h1's idea, MIT): when the render's load stays over 88% of the block time, fewer voices may sound at once
+ * (a new note takes the quietest, and what is releasing dies in a few ms); back under 60% they return one at a time. */
+static volatile uint32_t vcap = VOICE_CAP;
+static uint8_t fast_rel;
+static float load_s;
+static uint32_t load_t;
+void engines_load(uint32_t pct)
+{
+    load_s += ((float)(pct > 400u ? 400u : pct) - load_s) * 0.05f;
+    if (++load_t < 48u)
+        return;
+    load_t = 0;
+    if (load_s > 88.0f && vcap > 4u)
+        vcap--;
+    else if (load_s < 60.0f && vcap < VOICE_CAP)
+        vcap++;
+}
+uint32_t engines_vcap(void) { return vcap; }
+
 static tblk_t tb[NTRK];
+
+#define FADE_BEATS 1.0f                  /* a mute or solo fades over this many beats of the scene's tempo */
+static float aud[NTRK];                  /* each track's audibility, 0..1: it slides to its target over the fade */
+static uint32_t aud_set;                 /* tracks whose audibility has been set (the first block jumps, no fade at power-on) */
 
 void voice_start(uint32_t t, int32_t note, float vel, int32_t gate)
 {
@@ -44,7 +67,7 @@ void voice_start_h(uint32_t t, int32_t note, int32_t cents, float vel, int32_t g
         for (i = t * VPT; i < (t + 1u) * VPT; i++)
             if (vc[i].age < vc[best].age)
                 best = i;
-    } else if (nsound >= VOICE_CAP) {                /* over the budget: steal the quietest anywhere */
+    } else if (nsound >= vcap) {                /* over the budget: steal the quietest anywhere */
         float lo = 9.0f;
         for (i = 0; i < NVOICE; i++)
             if (vc[i].on && vc[i].env < lo) {
@@ -72,6 +95,11 @@ void voice_start_h(uint32_t t, int32_t note, int32_t cents, float vel, int32_t g
     v->haunt = haunt;
     v->hph = am_rndf();
     v->x1 = v->x2 = v->x3 = 0.0f;
+    v->rng = am_rnd() | 1u;
+    if (inst == I_BELL) {                             /* the strike and the index decay, set once, at the note's start */
+        v->x1 = fm_expf(-6.9f / ((0.05f + 3.0f * (1.0f - pct(sc.tp[t][TP_P2]))) * SR));
+        v->x2 = 1.0f;
+    }
     v->age = ++voice_age;
     if (inst == I_BELL || inst == I_PLUCK)
         v->pan = am_rnds() * pct(sc.tp[t][TP_P6]) * 0.8f;
@@ -108,6 +136,31 @@ void voice_release_note(uint32_t t, int32_t note)
             vc[i].stage = 4;
 }
 
+/* sin(2 pi t) from a 2048-entry table with a linear blend (error about 1e-6), t in turns, any value: about a third cheaper than
+ * the polynomial. The idea is h1's tsin (MIT). The table is filled once, on the first block (sin_ready). */
+#define SIN_N 2048u
+static float sin_tab[SIN_N + 1u] PLAT_POOL;
+static uint8_t sin_ready;
+static void sin_fill(void)
+{
+    uint32_t i;
+    for (i = 0; i <= SIN_N; i++)
+        sin_tab[i] = fm_sin_turns((float)i * (1.0f / (float)SIN_N));
+    sin_ready = 1;
+}
+static inline __attribute__((always_inline)) float am_sin(float t)
+{
+    int32_t k = (int32_t)t, i;
+    float x;
+    if ((float)k > t)
+        k--;
+    x = (t - (float)k) * (float)SIN_N;
+    i = (int32_t)x;
+    x -= (float)i;
+    i &= (int32_t)SIN_N - 1;
+    return sin_tab[i] + (sin_tab[i + 1] - sin_tab[i]) * x;
+}
+
 /* tanh as a [5/4] Pade, one divide and no exp2: the input is held to +-3.3 where the fit is at 0.9967 against tanh's 0.9973
  * (error under 0.002 everywhere, far less below 2). Used by the drone's saturation instead of fm_tanhf (exp2 and a divide). */
 static inline __attribute__((always_inline)) float am_tanh(float x)
@@ -119,6 +172,18 @@ static inline __attribute__((always_inline)) float am_tanh(float x)
 }
 
 /* one sample of a voice's instrument, before the filter */
+/* a voice's own noise: the two cores render different voices at once, so they must not share one seed (am_seed) */
+static inline __attribute__((always_inline)) float vrndf(voice_t *v)
+{
+    uint32_t r = v->rng;
+    r ^= r << 13;
+    r ^= r >> 17;
+    r ^= r << 5;
+    v->rng = r;
+    return (float)(r >> 8) * (1.0f / 16777216.0f);
+}
+static inline __attribute__((always_inline)) float vrnds(voice_t *v) { return vrndf(v) * 2.0f - 1.0f; }
+
 static inline __attribute__((always_inline)) float voice_osc(voice_t *v, const tblk_t *b, float inc, const uint32_t inst)
 {
     const float *p = b->p;
@@ -134,18 +199,18 @@ static inline __attribute__((always_inline)) float voice_osc(voice_t *v, const t
         v->ph[1] -= (float)(int32_t)v->ph[1];
         v->ph[2] -= (float)(int32_t)v->ph[2];
         v->ph[3] -= (float)(int32_t)v->ph[3];
-        s0 = fm_sin_turns(v->ph[0]);
-        s1 = fm_sin_turns(v->ph[1]);
-        o = s0 + s1 + p[1] * 1.2f * fm_sin_turns(v->ph[2]) + p[2] * 0.8f * fm_sin_turns(2.0f * v->ph[0])
-            + p[3] * 1.4f * fm_sin_turns(v->ph[3]);
-        v->x1 += (am_rnds() - v->x1) * 0.02f;          /* noise, softened */
+        s0 = am_sin(v->ph[0]);
+        s1 = am_sin(v->ph[1]);
+        o = s0 + s1 + p[1] * 1.2f * am_sin(v->ph[2]) + p[2] * 0.8f * am_sin(2.0f * v->ph[0])
+            + p[3] * 1.4f * am_sin(v->ph[3]);
+        v->x1 += (vrnds(v) - v->x1) * 0.02f;          /* noise, softened */
         o += p[7] * 1.5f * v->x1;
         o = am_tanh(o * (0.35f + 1.2f * p[5])) * 1.3f;
-        o *= 1.0f - p[4] * 0.6f * (0.5f + 0.5f * fm_sin_turns(v->x3));
+        o *= 1.0f - p[4] * 0.6f * (0.5f + 0.5f * am_sin(v->x3));
         break;
     }
     case I_PAD: {
-        float det = 0.001f + p[0] * 0.01f * (1.0f + p[3] * 0.5f * fm_sin_turns(v->x3)), sh = p[2] * 0.45f;
+        float det = 0.001f + p[0] * 0.01f * (1.0f + p[3] * 0.5f * am_sin(v->x3)), sh = p[2] * 0.45f;
         float a, c, d;
         v->ph[0] += inc;
         v->ph[1] += inc * (1.0f + det);
@@ -155,11 +220,11 @@ static inline __attribute__((always_inline)) float voice_osc(voice_t *v, const t
         v->ph[1] -= (float)(int32_t)v->ph[1];
         v->ph[2] -= (float)(int32_t)v->ph[2];
         v->ph[3] -= (float)(int32_t)v->ph[3];
-        a = fm_sin_turns(v->ph[0]);
-        c = fm_sin_turns(v->ph[1] + sh * fm_sin_turns(v->ph[1]));
-        d = fm_sin_turns(v->ph[2] + sh * fm_sin_turns(v->ph[2]));
-        o = a * (1.0f - p[1] * 0.5f) + (c + d) * (0.3f + 0.5f * p[1]) + p[4] * 0.6f * fm_sin_turns(v->ph[3]);
-        v->x1 += (am_rnds() - v->x1) * 0.3f;
+        a = am_sin(v->ph[0]);
+        c = am_sin(v->ph[1] + sh * am_sin(v->ph[1]));
+        d = am_sin(v->ph[2] + sh * am_sin(v->ph[2]));
+        o = a * (1.0f - p[1] * 0.5f) + (c + d) * (0.3f + 0.5f * p[1]) + p[4] * 0.6f * am_sin(v->ph[3]);
+        v->x1 += (vrnds(v) - v->x1) * 0.3f;
         o += p[6] * 0.4f * v->x1;
         o *= 0.6f;
         break;
@@ -176,11 +241,11 @@ static inline __attribute__((always_inline)) float voice_osc(voice_t *v, const t
         v->ph[2] -= (float)(int32_t)v->ph[2];
         v->ph[3] -= (float)(int32_t)v->ph[3];
         ix = (0.2f + p[1] * 4.0f) * v->ienv * (0.4f + p[7]);
-        m = ix * fm_sin_turns(v->ph[1]) * 0.159f;
-        o = fm_sin_turns(v->ph[0] + m) + p[3] * 0.7f * fm_sin_turns(v->ph[2] + m)
-            + p[5] * 0.5f * v->ienv * fm_sin_turns(v->ph[3]);
+        m = ix * am_sin(v->ph[1]) * 0.159f;
+        o = am_sin(v->ph[0] + m) + p[3] * 0.7f * am_sin(v->ph[2] + m)
+            + p[5] * 0.5f * v->ienv * am_sin(v->ph[3]);
         if (v->x2 > 1e-4f) {                            /* the strike: a burst of noise */
-            o += am_rnds() * v->x2 * p[4] * 2.0f;
+            o += vrnds(v) * v->x2 * p[4] * 2.0f;
             v->x2 *= 0.995f;
         }
         v->ienv *= v->x1;
@@ -195,18 +260,14 @@ static inline __attribute__((always_inline)) float voice_osc(voice_t *v, const t
         const uint32_t m = KS_LEN - 1u;
         uint32_t w = v->kpos, i0;
         float damp = 0.05f + p[0] * 0.45f, fb = 0.985f + p[2] * 0.0148f;
-        float d = 1.0f / inc - damp, fr, s, y;
-        while (d > (float)(KS_LEN - 2u))
-            d *= 0.5f;
-        if (d < 2.0f)
-            d = 2.0f;
+        float d = v->kd, fr, s, y;   /* the delay in samples, worked out once a block (engines_block) */
         i0 = (uint32_t)d;
         fr = d - (float)i0;
         s = ((float)buf[(w - i0) & m] * (1.0f - fr) + (float)buf[(w - i0 - 1u) & m] * fr) * (1.0f / 12000.0f);
         y = (s * (1.0f - damp) + v->x1 * damp) * fb;
         v->x1 = s;
         if (p[4] > 0.0f)                                /* the bow: noise fed into the string */
-            y += am_rnds() * p[4] * 0.02f;
+            y += vrnds(v) * p[4] * 0.02f;
         buf[w] = (int16_t)fm_clampf(y * 12000.0f, -32000.0f, 32000.0f);
         v->kpos = (uint16_t)((w + 1u) & m);
         o = s;
@@ -216,11 +277,11 @@ static inline __attribute__((always_inline)) float voice_osc(voice_t *v, const t
         break;
     }
     default: {   /* TEXTURE: noise through a band-pass, gusts, crackle */
-        float n = am_rnds(), hz, f, q, bp;
+        float n = vrnds(v), hz, f, q, bp;
         v->ph[0] += 0.3f / SR + p[2] * 2.0f / SR;      /* the gust's slow random swell */
         if (v->ph[0] >= 1.0f) {
             v->ph[0] -= 1.0f;
-            v->ph[1] = am_rndf();
+            v->ph[1] = vrndf(v);
         }
         v->x3 += (v->ph[1] - v->x3) * 0.0002f;
         v->ph[2] = fm_clampf(v->ph[2] + n * 0.0006f, -1.0f, 1.0f);   /* MOVE: the band's slow random walk */
@@ -232,8 +293,8 @@ static inline __attribute__((always_inline)) float voice_osc(voice_t *v, const t
         bp = v->x2;
         v->x2 += f * (n - v->x1 - q * v->x2);
         o = bp * (0.8f + 1.6f * p[1]) * (1.0f - p[3] + p[3] * v->x3 * 1.6f) + n * p[7] * 0.15f;
-        if (am_rndf() < p[4] * p[4] * 0.0015f)
-            o += am_rnds() * 1.5f;
+        if (vrndf(v) < p[4] * p[4] * 0.0015f)
+            o += vrnds(v) * 1.5f;
         break;
     }
     }
@@ -301,7 +362,16 @@ static void track_block(uint32_t t, uint32_t n)
     b->res = pct(p[TP_RES]);
     b->k = 2.0f - 1.9f * b->res;
     b->lvl0 = b->lvl;
-    b->lvl = pct(p[TP_LEVEL]) * fm_clampf(1.0f + b->lvl_mod, 0.0f, 1.5f) * (track_audible(t) ? 1.0f : 0.0f);
+    {
+        float tg = track_audible(t) ? 1.0f : 0.0f, step = (float)n * (float)sc.gp[GP_TEMPO] / (SR * 60.0f * FADE_BEATS);
+        if (!(aud_set & (1u << t))) {
+            aud_set |= 1u << t;
+            aud[t] = tg;
+        } else {
+            aud[t] += fm_clampf(tg - aud[t], -step, step);   /* mute and solo: a fade of one beat, not a cut */
+        }
+        b->lvl = pct(p[TP_LEVEL]) * fm_clampf(1.0f + b->lvl_mod, 0.0f, 1.5f) * (aud[t] * aud[t]);
+    }
     b->dlvl = (b->lvl - b->lvl0) / (float)n;
     b->pan = fm_clampf(pct(p[TP_PAN]) * 2.0f - 1.0f + b->pan_mod, -1.0f, 1.0f);
     b->dsend = pct(p[TP_DSEND]) * pct(sc.gp[GP_SPACE]) * 1.6f;
@@ -320,6 +390,7 @@ static inline __attribute__((always_inline)) void voice_run(voice_t *v, const tb
     float pn = fm_clampf(b->pan + v->pan, -1.0f, 1.0f), gl = 0.5f - 0.5f * pn, gr = 0.5f + 0.5f * pn;
     float dsl = gl * b->dsend, dsr = gr * b->dsend, rsd = b->rsend;
     float e = v->env, s1 = v->s1, s2 = v->s2, lv = b->lvl0 * v->vel, dlv = b->dlvl * v->vel, vel_l = 0.0f;
+    float rk = fast_rel && b->rel_k > 0.995f ? 0.995f : b->rel_k;   /* the CPU guard: a release in about 5 ms */
     uint32_t i, stage = v->stage;
     (void)vel_l;
     for (i = 0; i < n; i++) {
@@ -328,7 +399,7 @@ static inline __attribute__((always_inline)) void voice_run(voice_t *v, const tb
         case 1: e += b->att; if (e >= 1.0f) { e = 1.0f; stage = 2; } break;
         case 2: e = b->sus + (e - b->sus) * b->dec_k; if (e - b->sus < 0.001f) stage = 3; break;
         case 3: e = b->sus; if (e < 0.0005f) v->on = 0; break;
-        default: e *= b->rel_k; if (e < 0.0002f) v->on = 0; break;
+        default: e *= rk; if (e < 0.0002f) v->on = 0; break;
         }
         o = voice_osc(v, b, inc, inst);
         v3 = o - s2;                                  /* the filter (low-pass) */
@@ -386,7 +457,12 @@ static void (*const voices_job_far)(uint32_t) = voices_job;
 /* once a block, before the voices: each track's block values, then each sounding voice's filter, pitch and clocks */
 void engines_block(uint32_t n)
 {
-    uint32_t t, k;
+    uint32_t t, k, nsnd = 0;
+    if (!sin_ready)
+        sin_fill();
+    for (k = 0; k < NVOICE; k++)
+        nsnd += vc[k].on;
+    fast_rel = vcap < VOICE_CAP && nsnd > vcap;
     for (t = 0; t < NTRK; t++) {
         track_block(t, n);
         trk_active[t] = 0;
@@ -435,9 +511,11 @@ void engines_block(uint32_t n)
             float dr = v->inst == I_PLUCK ? b->p[7] : b->p[6];   /* DRIFT: the drone's 7th value, the pluck's 8th */
             v->drift = fm_clampf(v->drift + am_rnds() * dr * 0.02f, -0.3f * dr, 0.3f * dr);
         }
-        if (v->inst == I_BELL && v->stage == 1u) {     /* the bell's index decay, set at its start */
-            v->x1 = fm_expf(-6.9f / ((0.05f + 3.0f * (1.0f - b->p[2])) * SR));
-            v->x2 = 1.0f;
+        if (v->inst == I_PLUCK) {                      /* the string's delay in samples (fractional), once a block */
+            float d = 1.0f / vinc[k] - (0.05f + b->p[0] * 0.45f);
+            while (d > (float)(KS_LEN - 2u))
+                d *= 0.5f;
+            v->kd = d < 2.0f ? 2.0f : d;
         }
         if (v->inst == I_DRONE || v->inst == I_PAD) {   /* the breath (a fixed 0.11 Hz) and the chorus LFO (CHORUS: 0.05..0.2 Hz); */
             v->x3 += (v->inst == I_DRONE ? 0.11f : 0.05f + 0.15f * b->p[3]) * (float)n / SR;   /* the texture's x3 is its gust */
