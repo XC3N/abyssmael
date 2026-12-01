@@ -83,8 +83,9 @@ static float sleep_tick(uint32_t n)
     uint32_t fade = SLEEP_FADE_S * (uint32_t)SR;
     float g;
     if (v != sl_last) {
+        if (sl_last != 0xFFu || v == 0u)    /* the first call only adopts the value: a timer is started by the knob, never by a boot or a load */
+            sl_left = sleep_minutes(v) * 60u * (uint32_t)SR;
         sl_last = v;
-        sl_left = sleep_minutes(v) * 60u * (uint32_t)SR;
     }
     if (amb_asleep)
         return 0.0f;

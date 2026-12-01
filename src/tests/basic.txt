@@ -1,38 +1,89 @@
+splashshot splash.png
 # ABYSSMAEL 0.4 in the host simulator
 wait 600
 expect playing 1
 expect scale_mode 1
 expect track 0
 expect page 0
+# the filter envelope starts as the track's instrument's amp envelope (track 0 is the bell: 0 70 0 70)
+expect fatk 0
+expect fdec 70
+expect fsus 0
+expect frel 70
 shot home.png
+wait 2500
+shot home_b.png
+wait 1300
+shot home_c.png
+wait 1700
+shot home_d.png
 wav deep.wav
 wait 20000
 wavstop
 expect peak_db_min -30
 expect voices >0
-# HOME: black keys pick tracks (groups of three)
-tapkey b5
+# the first five black keys are the tracks, on every page: three tonal, two background
+tapkey b3
 wait 40
 expect track 3
 tapkey b0
 wait 40
 expect track 0
-# EDIT: pages on b0..b2, track on b3/b4, instruments on b5..b9
+# EDIT: the button again is the next page; tracks on b0..b4, instruments on b5..b9
 tap EDIT
 wait 40
 expect page 10
-tapkey b1
+tap EDIT
 wait 40
 expect page 11
-tapkey b0
+tap EDIT
+wait 40
+expect page 12
+tap EDIT
 wait 40
 expect page 10
-tapkey b4
+spin PRESET 1
+wait 40
+expect page 11
+spin PRESET -1
+wait 40
+expect page 10
+tap ENV
+wait 40
+expect page 20
+shot bell_env1.png
+spin PRESET 1
+wait 40
+expect page 21
+shot bell_env2.png
+tap EDIT
+wait 40
+shot bell_metal.png
+spin K1 -3
+wait 40
+shot bell_ratio.png
+spin PRESET 1
+wait 40
+shot bell_strike.png
+spin PRESET 1
+wait 40
+shot bell_filter.png
+spin K2 40
+spin K1 -9
+spin K3 30
+spin K4 20
+wait 10
+shot bell_filter_res.png
+spin K2 -40
+spin K1 9
+spin K3 -30
+spin K4 -20
+tapkey b1
 wait 40
 expect track 1
-tapkey b8
+tapkey b6
 wait 1500
-expect inst 3
+expect inst 1
 expect dirty 1
 shot edit_keys.png
 # ARP: patterns
@@ -53,17 +104,29 @@ wait 40
 expect dejavu 100
 shot seq_keys.png
 # EUCLID on the pattern page, notes for the hits
-tapkey b2
+tap SEQ
 wait 40
-expect page 42
+tap SEQ
+wait 40
+# GEN has two pages (no separate motif page); it wraps back
+expect page 40
 tapkey b6
 wait 40
 expect smode 1
-shot euclid.png
-tapkey b8
+tap SEQ
 wait 40
-expect note_edit 1
+tap SEQ
+wait 40
+expect page 42
+shot euclid.png
 expect cursor 0
+tapkey w4
+wait 40
+expect hn0 0
+tap ARP
+wait 40
+tapkey b9
+wait 40
 tapkey w4
 wait 40
 expect hn0 4
@@ -71,18 +134,27 @@ expect cursor 1
 tapkey w7
 wait 40
 expect hn1 7
+tap ARP
+wait 40
 tapkey b9
 wait 40
-expect cursor 3
-shot euclid_notes.png
+tap SEQ
+wait 40
+expect page 42
+spin K1 -1
+wait 40
 tapkey b8
 wait 40
-expect note_edit 0
+expect hn1 31
+tapkey b8
+wait 40
+expect hn1 0
+shot euclid_notes.png
 wav euclid.wav
 wait 8000
 wavstop
 shot euclid_play.png
-# EUCL: hold a hit, K1 its note, K2 its condition; a tap makes it a rest and back
+# EUCL: hold a hit, K1 its note, K2 its condition; held 300 ms and let go, it becomes a rest and back
 key w0 down
 wait 40
 spin K2 1
@@ -99,20 +171,26 @@ wait 40
 shot euclid_hold.png
 key w0 up
 wait 40
-tapkey w1
+key w1 down
+wait 400
+key w1 up
 wait 40
 expect hn1 31
-tapkey w1
+key w1 down
+wait 400
+key w1 up
 wait 40
 expect hn1 0
 # EUCL SEQ 2: DRIFT on K4; pattern page: DIRECTION on K3
-tapkey b1
+tap SEQ
+wait 40
+tap SEQ
 wait 40
 expect page 41
 spin K4 5
 wait 40
 expect edrift 10
-tapkey b2
+tap SEQ
 wait 40
 spin K3 2
 wait 40
@@ -120,24 +198,40 @@ expect edir 2
 # ARP 2: ARP FROM on K1
 tap ARP
 wait 40
-tapkey b1
+tap ARP
 wait 40
 expect page 51
 spin K1 2
 wait 40
 expect arpsrc 2
 shot arp_src.png
+# ARP 3: REVENANT (tracks 1-3), greyed on the background tracks
+tap ARP
+wait 40
+expect page 52
+spin K1 5
+wait 40
+shot arp_revenant.png
+tapkey b4
+wait 40
+expect track 4
+shot arp_revenant_off.png
+tapkey b1
+wait 40
 tap SEQ
 wait 40
-tapkey b2
-wait 40
-expect page 42
-# STEP: white keys are the steps
+expect page 41
+# STEP: white keys are the steps; the pattern page is the third
 tapkey b7
 wait 40
 expect smode 2
+tap SEQ
+wait 40
+expect page 42
 expect son 18761
-tapkey w1
+key w1 down
+wait 400
+key w1 up
 wait 40
 expect son 18763
 key w0 down
@@ -157,7 +251,10 @@ expect smode 0
 # FX page 3 through its key
 tap FX
 wait 40
-tapkey b2
+shot fx_mix.png
+tap FX
+wait 40
+tap FX
 wait 40
 expect page 62
 shot fx_keys.png
@@ -166,16 +263,24 @@ tapkey b10
 wait 40
 expect page 80
 tapkey b1
-tapkey b6
+tapkey b4
 wait 40
 expect mutes 18
 shot mix_mute.png
-tapkey b4
+tapkey b7
 wait 40
 expect mix_mode 1
-tapkey b5
+tapkey b3
 wait 40
 expect solos 8
+tapkey b5
+wait 40
+expect mix_mode 2
+tapkey b2
+wait 40
+expect track 2
+tapkey b7
+wait 40
 shot mix_solo.png
 wav solo.wav
 wait 6000
@@ -196,22 +301,65 @@ expect page 80
 key b10 up
 wait 40
 expect page 62
-# GLO: scenes on b5..b8
-tap GLO
+# SAV: the list (four factory, locked; six of yours), K1 moves, b5 LOAD, b6 NEW, b7 SAVE, b8 DEL, b9 NAME
+tap SAVE
 wait 40
-tapkey b6
+expect page 100
+expect proj 0
+spin K1 1
+wait 40
+expect proj 1
+tapkey b5
 wait 100
 expect scene 1
-shot glo_keys.png
+shot sav.png
 wav glass.wav
 wait 20000
 wavstop
-tapkey b8
+spin K1 2
+wait 40
+tapkey b5
 wait 100
 expect scene 3
 wav void.wav
 wait 20000
 wavstop
+# a factory project is never overwritten: SAVE goes to the first free slot
+tapkey b7
+wait 100
+expect scene 4
+expect saved 1
+spin K1 -9
+wait 40
+tapkey b8
+wait 40
+expect saved 1
+# NEW: all five tracks silent, an untitled project
+tapkey b6
+wait 100
+expect scene 10
+shot sav_new.png
+# the name: K1 the place, K2 the letter
+spin K1 4
+wait 40
+expect proj 4
+tapkey b9
+wait 40
+expect page 101
+spin K2 3
+wait 40
+shot sav_name.png
+tap SAVE
+wait 100
+expect page 102
+shot sav_qr.png
+tap SAVE
+wait 40
+expect page 100
+expect proj 4
+tapkey b8
+wait 100
+expect saved 0
 # SEL opens the SCALE page: K3 turns scale mode off and on
 tap SEL
 wait 40
@@ -230,15 +378,14 @@ wait 40
 tap PLAY
 wait 30
 expect playing 0
-tapkey b9
-wait 60
-expect dirty 0
-# SLEEP TIMER on HOME 2: K1 sets the minutes (OFF, 5, 10 ...)
+# SLEEP TIMER on HOME 3 (the session): K1 sets the minutes (OFF, 5, 10 ...)
 tap HOME
 wait 40
 tap HOME
 wait 40
-expect page 1
+tap HOME
+wait 40
+expect page 2
 expect sleep_min 0
 spin K1 1
 wait 40
@@ -253,10 +400,237 @@ expect sleep_min 0
 # GLO has a fourth page, BUILD AND CPU, on black key 4
 tap GLO
 wait 40
-tapkey b3
+tap GLO
+wait 40
+tap GLO
+wait 40
+tap GLO
 wait 40
 expect page 73
+wait 700
+expect buildtag 1
 shot info.png
-tapkey b0
+tap GLO
 wait 40
 expect page 70
+# STEP entry: K1 moves the cursor; notes are written only while REC STEP is on, and it moves on after each write
+tap SEQ
+wait 40
+tapkey b7
+wait 40
+expect smode 2
+tap SEQ
+wait 40
+expect page 42
+spin K1 -9
+wait 40
+expect cursor 0
+spin K1 1
+wait 40
+tapkey w9
+wait 40
+expect cursor 1
+tap ARP
+wait 40
+tapkey b9
+wait 40
+tapkey w9
+wait 40
+expect sn1 9
+expect cursor 2
+tapkey w3
+wait 40
+expect sn2 3
+expect cursor 3
+tap FX
+wait 40
+tapkey w5
+wait 40
+expect cursor 3
+tap ARP
+wait 40
+tapkey b9
+wait 40
+# SEQ held: a bar fills, then the sequence is erased
+press SEQ
+wait 1500
+shot seq_erase.png
+wait 1500
+release SEQ
+wait 40
+expect son 0
+tap SEQ
+wait 40
+shot seq_p1.png
+tap SEQ
+wait 40
+shot seq_p2.png
+
+# on the SEL page, a key is the new root, at the next bar; it does not sound
+tap SEL
+wait 40
+expect page 90
+tapkey w0
+wait 5000
+expect key 5
+
+# the delay page: K1 is TIME (ms) when FREE, the note when SYNC; black keys STR DOT TRI SYNC FREE; the scene's tempo is 70
+tap FX
+wait 40
+tap FX
+wait 40
+tap FX
+wait 40
+expect page 61
+expect scale_mode 1
+expect dsync 0
+expect delay_ms 452
+tapkey b8
+wait 40
+expect dsync 7
+expect delay_ms 429
+spin K1 -1
+wait 40
+expect dsync 4
+expect delay_ms 429
+spin K1 -1
+wait 40
+expect dsync 1
+expect delay_ms 214
+tapkey b6
+wait 40
+expect dsync 2
+expect delay_ms 321
+tapkey b7
+wait 40
+expect dsync 3
+expect delay_ms 143
+tapkey b5
+wait 40
+expect dsync 1
+shot fx_sync.png
+tapkey b9
+wait 40
+expect dsync 0
+expect delay_ms 452
+shot fx_free.png
+
+# the instruments EDIT 1 and 2, one picture each, then ENV and the filter
+wait 1500
+tap EDIT
+wait 40
+tapkey b1
+wait 40
+spin PRESET 1
+wait 40
+shot pluck_a.png
+spin PRESET 1
+wait 40
+shot pluck_b.png
+spin PRESET 1
+wait 40
+shot pluck_c.png
+tapkey b2
+wait 40
+spin PRESET 1
+wait 40
+shot pad_a.png
+spin PRESET 1
+wait 40
+shot pad_b.png
+spin PRESET 1
+wait 40
+shot pad_c.png
+tapkey b3
+wait 40
+spin PRESET 1
+wait 40
+shot drone_a.png
+spin PRESET 1
+wait 3000
+shot drone_b.png
+spin PRESET 1
+wait 40
+shot drone_c.png
+tapkey b4
+wait 40
+spin PRESET 1
+wait 3000
+shot texture_a.png
+spin PRESET 1
+wait 3000
+shot texture_b.png
+spin PRESET 1
+wait 40
+shot texture_c.png
+tap ENV
+wait 40
+shot texture_env1.png
+spin PRESET 1
+wait 40
+shot texture_env2.png
+
+# LFO pictures: each shape
+wait 1500
+tap LFO
+wait 40
+spin K3 -9
+wait 40
+shot lfo_sine.png
+spin K3 1
+wait 40
+shot lfo_triangle.png
+spin K4 9
+wait 40
+shot lfo_target.png
+spin K4 -9
+wait 40
+spin K3 1
+wait 40
+shot lfo_saw.png
+spin K3 1
+wait 40
+shot lfo_square.png
+spin K3 1
+wait 40
+shot lfo_random.png
+spin K3 1
+wait 40
+shot lfo_drift.png
+spin K3 1
+wait 40
+
+# a typical envelope, for the picture
+wait 1500
+tapkey b1
+wait 40
+tapkey b0
+wait 40
+tap ENV
+wait 40
+spin PRESET -1
+wait 40
+spin K1 20
+spin K2 -5
+spin K3 30
+spin K4 -10
+wait 40
+shot env_typical.png
+spin PRESET 1
+wait 40
+spin K1 15
+spin K2 -10
+spin K3 25
+spin K4 -5
+wait 40
+shot env_filter_typical.png
+# a saved project survives a reboot (the store is read back at boot)
+tap SAVE
+wait 40
+tapkey b7
+wait 300
+expect saved 1
+reboot
+wait 800
+expect saved 1
+expect store_writes >0
