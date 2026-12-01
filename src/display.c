@@ -132,12 +132,13 @@ static void d3_init(void)
     }
     d3_ready = 1;
 }
+static uint32_t clip_y = 162u;              /* the picture's bottom edge while one is drawn (the values sit below it): light is cut off here */
 /* add light to a pixel: i 0..255 of the colour (r 0..31, g 0..63, b 0..31 at full) */
 static void light_px(int32_t x, int32_t y, uint32_t i, uint32_t cr, uint32_t cg, uint32_t cb)
 {
     uint16_t v;
     uint32_t r, g, b;
-    if ((uint32_t)x >= cv_w || (uint32_t)y >= 162u)
+    if ((uint32_t)x >= cv_w || (uint32_t)y >= clip_y)
         return;
     v = swap16(cv_px[(uint32_t)y * cv_w + (uint32_t)x]);
     r = (uint32_t)(v >> 11) + (cr * i >> 8);
@@ -163,7 +164,8 @@ static void glow_at(int32_t cx, int32_t cy, int32_t rad, uint16_t col, uint32_t 
 {
     int32_t x, y;
     uint32_t cr = col >> 11, cg = (col >> 5) & 63u, cb = col & 31u, r2 = (uint32_t)(rad * rad);
-    for (y = -rad; y <= rad; y++)
+    int32_t y0 = -rad > -cy ? -rad : -cy, y1 = rad < (int32_t)clip_y - 1 - cy ? rad : (int32_t)clip_y - 1 - cy;
+    for (y = y0; y <= y1; y++)
         for (x = -rad; x <= rad; x++) {
             uint32_t d2 = (uint32_t)(x * x + y * y);
             if (d2 < r2) {
@@ -714,6 +716,7 @@ static void bell_draw(uint32_t pg, uint32_t sub)
     int32_t x, cx = 120, cy = 48;
     char t[16];
     cv_rect(0, 0, 240, 100, PAL5);
+    clip_y = 100u;
     if (pg == PG_ENV && sub == 0u) {         /* AMP: the curve of the loudness */
         env_pic(p[TP_ATK], p[TP_DEC], p[TP_SUS], p[TP_REL], 100u, 200u);
     } else if (pg == PG_ENV) {               /* FILTER ENV: its own curve, as tall as the amount (set on EDIT 3) says */
@@ -739,6 +742,7 @@ static void bell_draw(uint32_t pg, uint32_t sub)
         filter_pic(p[TP_CUT], p[TP_RES], p[TP_KEYT], p[TP_FENV]);
     }
     /* the four values, big, under the picture: a small name and the number, each centred in its segment */
+    clip_y = 162u;
     knob_stripe();
     for (k = 0; k < nk; k++) {
         uint32_t ref = page_ref(pg, sub, k);
