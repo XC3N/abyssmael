@@ -10,8 +10,8 @@ static const uint8_t INST_DEF[NINST][16] = {
     {30, 40, 20, 30, 50, 20, 30, 10, 85, 60, 90, 85, 45, 15, 10, 30},
     {40, 60, 30, 40, 30, 20, 20, 60, 70, 60, 80, 75, 50, 20, 20, 40},
     {50, 40, 50, 20, 30, 40, 50, 50, 0, 70, 0, 70, 80, 10, 0, 50},
-    {40, 60, 70, 30, 0, 20, 50, 10, 0, 70, 0, 60, 75, 10, 10, 50},
-    {40, 40, 30, 60, 20, 0, 50, 20, 75, 60, 90, 80, 70, 10, 0, 0},
+    {60, 60, 70, 30, 0, 20, 50, 10, 0, 70, 0, 60, 75, 10, 10, 50},   /* PLUCK: DAMP 60 is the old 40 (now higher = more loss) */
+    {40, 60, 30, 60, 20, 0, 50, 20, 75, 60, 90, 80, 70, 10, 0, 0},   /* TEXTURE: WIDTH 60 is the old 40 (now higher = wider) */
 };
 
 static void track_inst(scene_t *s, uint32_t t, uint32_t inst)
@@ -22,6 +22,8 @@ static void track_inst(scene_t *s, uint32_t t, uint32_t inst)
         s->tp[t][TP_P0 + i] = INST_DEF[inst][i];
     for (i = 0; i < 8u; i++)
         s->tp[t][TP_ATK + i] = INST_DEF[inst][8 + i];
+    for (i = 0; i < 4u; i++)                         /* the filter's ADSR starts as the amp's: the sound as before */
+        s->tp[t][TP_FATK + i] = INST_DEF[inst][8 + i];
 }
 
 /* the four factory scenes */
@@ -29,11 +31,7 @@ static void scene_factory(scene_t *s, uint32_t n)
 {
     /* the five tracks: the first three are the dynamic, tonal voices (bell, pluck, pad), the last two the background (drone,
      * texture) */
-    static const uint8_t INST[4][NTRK] = {
-        {I_BELL, I_PLUCK, I_PAD, I_DRONE, I_TEXTURE},
-        {I_BELL, I_PLUCK, I_PAD, I_DRONE, I_TEXTURE},
-        {I_BELL, I_PLUCK, I_PAD, I_DRONE, I_TEXTURE},
-        {I_BELL, I_PLUCK, I_PAD, I_DRONE, I_TEXTURE}};
+    const uint8_t *INST4 = TRACK_ROLE;
     static const uint8_t KEY[4] = {9, 4, 2, 1}, SCALE[4] = {1, 4, 2, 3}, TEMPO[4] = {70, 84, 76, 60};
     /* per track: density, rate, length, range, level, delay send, reverb send, octave */
     static const uint8_t GEN[NINST][8] = {
@@ -66,7 +64,7 @@ static void scene_factory(scene_t *s, uint32_t n)
     s->gp[GP_ACT] = 50;
     s->gp[GP_SPACE] = 60;
     for (t = 0; t < NTRK; t++) {
-        uint32_t inst = INST[n & 3u][t];
+        uint32_t inst = INST4[t];
         uint8_t *p = s->tp[t];
         uint32_t i;
         for (i = 0; i < NTP; i++)
@@ -90,6 +88,7 @@ static void scene_factory(scene_t *s, uint32_t n)
         p[TP_ACCENT] = 30;
         p[TP_ARPRATE] = 1;
         p[TP_ARPGATE] = 50;
+        p[TP_RVLAG] = 40, p[TP_RVWARP] = 40, p[TP_RVLOOSE] = 50, p[TP_RVHAUNT] = 50, p[TP_RVLEN] = 45;   /* REVENANT is off (AMOUNT 0) until turned up */
         p[TP_LEVEL] = GEN[inst][4];
         p[TP_PAN] = (uint8_t)(t & 1u ? 35 + 5 * t : 65 - 5 * t);
         p[TP_DSEND] = GEN[inst][5];
@@ -113,6 +112,19 @@ static void scene_factory(scene_t *s, uint32_t n)
         s->tp[1][TP_SMODE] = 1, s->tp[1][TP_RATE] = 1, s->tp[1][TP_EHITS] = 5, s->tp[1][TP_ELEN] = 8;
         s->tp[0][TP_SMODE] = 2, s->tp[0][TP_RATE] = 1, s->tp[0][TP_OCT] = 4, s->tp[0][TP_SDIR] = 2;
     }
+    if (n >= NFACT) {                        /* a new project: the same sounds, every sequencer silent, nothing to start from */
+        for (t = 0; t < NTRK; t++) {
+            uint32_t i;
+            s->tp[t][TP_SMODE] = 0;
+            s->tp[t][TP_DENS] = 0;
+            s->tp[t][TP_ARPON] = 0;
+            s->tp[t][TP_EHITS] = 1;
+            for (i = 0; i < 16u; i++)
+                s->hn[t][i] = REST, s->cd[t][i] = C_ALWAYS;
+            s->son[t] = 0;
+        }
+        s->gp[GP_DARK] = 40, s->gp[GP_ACT] = 50, s->gp[GP_SPACE] = 50;
+    }
     /* (DEEP had a second bell an octave lower on a sixth track: there is no sixth track now) */
 }
 
@@ -134,16 +146,23 @@ static int scene_ok(const scene_t *s)
 }
 
 /* --------------------------------------------------------------- the am_store --- */
+static uint32_t proj_saved(uint32_t n)       /* a project of yours that holds something */
+{
+    return n >= NFACT && n < NLIST && (am_store.saved >> (n - NFACT) & 1u);
+}
 static void scene_use(uint32_t n)
 {
     scene_t s;
-    n &= 3u;
-    if (am_store.saved >> n & 1u)
-        s = am_store.slot[n];
+    if (n > NLIST)
+        n = 0;
+    if (n < NFACT)
+        scene_factory(&s, n);
+    else if (proj_saved(n))
+        s = am_store.slot[n - NFACT];
     else
-        scene_factory(&s, n);
+        scene_factory(&s, NFACT);
     if (!scene_ok(&s))
-        scene_factory(&s, n);
+        scene_factory(&s, n < NFACT ? n : NFACT);
     sc = s;
     am_store.cur = (uint8_t)n;
     palette_set(sc.gp[GP_THEME]);

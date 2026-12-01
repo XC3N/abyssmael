@@ -11,6 +11,7 @@
  * a plain build keeps this default. Bump src/VERSION for a release. */
 #define AMB_BUILD_TAG "v0.5"
 #define APP_TAGLINE AMB_BUILD_TAG
+#define APP_SPLASH                       /* the boot screen is drawn by app_splash (display.c) */
 #define APP_BLOCK 256u                   /* frames per audio block: 5.8 ms at 44.1 kHz */
 #define APP_CANVAS_PX (240u * 162u)      /* the screen canvas: the middle area is 162 rows in scale mode (the default is 144) */
 
@@ -19,6 +20,7 @@ enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_NOBJ };
 #define APP_STORE_MAP {0xFC000u, 0xDC000u}
 
 void app_init(void);
+void app_splash(void);
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12);
 void app_panic(void);
 void app_ui_init(void);
