@@ -214,6 +214,8 @@ typedef struct {
     int32_t gate;                        /* samples until release; -1 held (a key) */
     float inc, vel, pan, env, fe, ienv;   /* fe: the filter envelope */      /* ienv: the bell's index envelope; the pluck's excitation */
     float ph[4], drift, x1, x2, x3;
+    float kd;                            /* the pluck's string delay in samples (a block's value) */
+    uint32_t rng;                        /* the voice's own noise (the cores render different voices) */
     float s1, s2;                        /* the filter */
     float haunt, hph;                    /* REVENANT: how aged the echo is (duller, wobblier) and its wobble's phase */
     uint32_t age;

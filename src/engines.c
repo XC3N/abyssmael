@@ -76,6 +76,11 @@ void voice_start_h(uint32_t t, int32_t note, int32_t cents, float vel, int32_t g
     v->haunt = haunt;
     v->hph = am_rndf();
     v->x1 = v->x2 = v->x3 = 0.0f;
+    v->rng = am_rnd() | 1u;
+    if (inst == I_BELL) {                             /* the strike and the index decay, set once, at the note's start */
+        v->x1 = fm_expf(-6.9f / ((0.05f + 3.0f * (1.0f - pct(sc.tp[t][TP_P2]))) * SR));
+        v->x2 = 1.0f;
+    }
     v->age = ++voice_age;
     if (inst == I_BELL || inst == I_PLUCK)
         v->pan = am_rnds() * pct(sc.tp[t][TP_P6]) * 0.8f;
@@ -123,6 +128,18 @@ static inline __attribute__((always_inline)) float am_tanh(float x)
 }
 
 /* one sample of a voice's instrument, before the filter */
+/* a voice's own noise: the two cores render different voices at once, so they must not share one seed (am_seed) */
+static inline __attribute__((always_inline)) float vrndf(voice_t *v)
+{
+    uint32_t r = v->rng;
+    r ^= r << 13;
+    r ^= r >> 17;
+    r ^= r << 5;
+    v->rng = r;
+    return (float)(r >> 8) * (1.0f / 16777216.0f);
+}
+static inline __attribute__((always_inline)) float vrnds(voice_t *v) { return vrndf(v) * 2.0f - 1.0f; }
+
 static inline __attribute__((always_inline)) float voice_osc(voice_t *v, const tblk_t *b, float inc, const uint32_t inst)
 {
     const float *p = b->p;
@@ -142,7 +159,7 @@ static inline __attribute__((always_inline)) float voice_osc(voice_t *v, const t
         s1 = fm_sin_turns(v->ph[1]);
         o = s0 + s1 + p[1] * 1.2f * fm_sin_turns(v->ph[2]) + p[2] * 0.8f * fm_sin_turns(2.0f * v->ph[0])
             + p[3] * 1.4f * fm_sin_turns(v->ph[3]);
-        v->x1 += (am_rnds() - v->x1) * 0.02f;          /* noise, softened */
+        v->x1 += (vrnds(v) - v->x1) * 0.02f;          /* noise, softened */
         o += p[7] * 1.5f * v->x1;
         o = am_tanh(o * (0.35f + 1.2f * p[5])) * 1.3f;
         o *= 1.0f - p[4] * 0.6f * (0.5f + 0.5f * fm_sin_turns(v->x3));
@@ -163,7 +180,7 @@ static inline __attribute__((always_inline)) float voice_osc(voice_t *v, const t
         c = fm_sin_turns(v->ph[1] + sh * fm_sin_turns(v->ph[1]));
         d = fm_sin_turns(v->ph[2] + sh * fm_sin_turns(v->ph[2]));
         o = a * (1.0f - p[1] * 0.5f) + (c + d) * (0.3f + 0.5f * p[1]) + p[4] * 0.6f * fm_sin_turns(v->ph[3]);
-        v->x1 += (am_rnds() - v->x1) * 0.3f;
+        v->x1 += (vrnds(v) - v->x1) * 0.3f;
         o += p[6] * 0.4f * v->x1;
         o *= 0.6f;
         break;
@@ -184,7 +201,7 @@ static inline __attribute__((always_inline)) float voice_osc(voice_t *v, const t
         o = fm_sin_turns(v->ph[0] + m) + p[3] * 0.7f * fm_sin_turns(v->ph[2] + m)
             + p[5] * 0.5f * v->ienv * fm_sin_turns(v->ph[3]);
         if (v->x2 > 1e-4f) {                            /* the strike: a burst of noise */
-            o += am_rnds() * v->x2 * p[4] * 2.0f;
+            o += vrnds(v) * v->x2 * p[4] * 2.0f;
             v->x2 *= 0.995f;
         }
         v->ienv *= v->x1;
@@ -199,18 +216,14 @@ static inline __attribute__((always_inline)) float voice_osc(voice_t *v, const t
         const uint32_t m = KS_LEN - 1u;
         uint32_t w = v->kpos, i0;
         float damp = 0.05f + p[0] * 0.45f, fb = 0.985f + p[2] * 0.0148f;
-        float d = 1.0f / inc - damp, fr, s, y;
-        while (d > (float)(KS_LEN - 2u))
-            d *= 0.5f;
-        if (d < 2.0f)
-            d = 2.0f;
+        float d = v->kd, fr, s, y;   /* the delay in samples, worked out once a block (engines_block) */
         i0 = (uint32_t)d;
         fr = d - (float)i0;
         s = ((float)buf[(w - i0) & m] * (1.0f - fr) + (float)buf[(w - i0 - 1u) & m] * fr) * (1.0f / 12000.0f);
         y = (s * (1.0f - damp) + v->x1 * damp) * fb;
         v->x1 = s;
         if (p[4] > 0.0f)                                /* the bow: noise fed into the string */
-            y += am_rnds() * p[4] * 0.02f;
+            y += vrnds(v) * p[4] * 0.02f;
         buf[w] = (int16_t)fm_clampf(y * 12000.0f, -32000.0f, 32000.0f);
         v->kpos = (uint16_t)((w + 1u) & m);
         o = s;
@@ -220,11 +233,11 @@ static inline __attribute__((always_inline)) float voice_osc(voice_t *v, const t
         break;
     }
     default: {   /* TEXTURE: noise through a band-pass, gusts, crackle */
-        float n = am_rnds(), hz, f, q, bp;
+        float n = vrnds(v), hz, f, q, bp;
         v->ph[0] += 0.3f / SR + p[2] * 2.0f / SR;      /* the gust's slow random swell */
         if (v->ph[0] >= 1.0f) {
             v->ph[0] -= 1.0f;
-            v->ph[1] = am_rndf();
+            v->ph[1] = vrndf(v);
         }
         v->x3 += (v->ph[1] - v->x3) * 0.0002f;
         v->ph[2] = fm_clampf(v->ph[2] + n * 0.0006f, -1.0f, 1.0f);   /* MOVE: the band's slow random walk */
@@ -236,8 +249,8 @@ static inline __attribute__((always_inline)) float voice_osc(voice_t *v, const t
         bp = v->x2;
         v->x2 += f * (n - v->x1 - q * v->x2);
         o = bp * (0.8f + 1.6f * p[1]) * (1.0f - p[3] + p[3] * v->x3 * 1.6f) + n * p[7] * 0.15f;
-        if (am_rndf() < p[4] * p[4] * 0.0015f)
-            o += am_rnds() * 1.5f;
+        if (vrndf(v) < p[4] * p[4] * 0.0015f)
+            o += vrnds(v) * 1.5f;
         break;
     }
     }
@@ -448,9 +461,11 @@ void engines_block(uint32_t n)
             float dr = v->inst == I_PLUCK ? b->p[7] : b->p[6];   /* DRIFT: the drone's 7th value, the pluck's 8th */
             v->drift = fm_clampf(v->drift + am_rnds() * dr * 0.02f, -0.3f * dr, 0.3f * dr);
         }
-        if (v->inst == I_BELL && v->stage == 1u) {     /* the bell's index decay, set at its start */
-            v->x1 = fm_expf(-6.9f / ((0.05f + 3.0f * (1.0f - b->p[2])) * SR));
-            v->x2 = 1.0f;
+        if (v->inst == I_PLUCK) {                      /* the string's delay in samples (fractional), once a block */
+            float d = 1.0f / vinc[k] - (0.05f + b->p[0] * 0.45f);
+            while (d > (float)(KS_LEN - 2u))
+                d *= 0.5f;
+            v->kd = d < 2.0f ? 2.0f : d;
         }
         if (v->inst == I_DRONE || v->inst == I_PAD) {   /* the breath (a fixed 0.11 Hz) and the chorus LFO (CHORUS: 0.05..0.2 Hz); */
             v->x3 += (v->inst == I_DRONE ? 0.11f : 0.05f + 0.15f * b->p[3]) * (float)n / SR;   /* the texture's x3 is its gust */
