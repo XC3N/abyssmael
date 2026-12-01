@@ -132,12 +132,13 @@ static void d3_init(void)
     }
     d3_ready = 1;
 }
+static uint32_t clip_y = 162u;              /* the picture's bottom edge while one is drawn (the values sit below it): light is cut off here */
 /* add light to a pixel: i 0..255 of the colour (r 0..31, g 0..63, b 0..31 at full) */
 static void light_px(int32_t x, int32_t y, uint32_t i, uint32_t cr, uint32_t cg, uint32_t cb)
 {
     uint16_t v;
     uint32_t r, g, b;
-    if ((uint32_t)x >= cv_w || (uint32_t)y >= 162u)
+    if ((uint32_t)x >= cv_w || (uint32_t)y >= clip_y)
         return;
     v = swap16(cv_px[(uint32_t)y * cv_w + (uint32_t)x]);
     r = (uint32_t)(v >> 11) + (cr * i >> 8);
@@ -163,7 +164,8 @@ static void glow_at(int32_t cx, int32_t cy, int32_t rad, uint16_t col, uint32_t 
 {
     int32_t x, y;
     uint32_t cr = col >> 11, cg = (col >> 5) & 63u, cb = col & 31u, r2 = (uint32_t)(rad * rad);
-    for (y = -rad; y <= rad; y++)
+    int32_t y0 = -rad > -cy ? -rad : -cy, y1 = rad < (int32_t)clip_y - 1 - cy ? rad : (int32_t)clip_y - 1 - cy;
+    for (y = y0; y <= y1; y++)
         for (x = -rad; x <= rad; x++) {
             uint32_t d2 = (uint32_t)(x * x + y * y);
             if (d2 < r2) {
@@ -182,6 +184,7 @@ static void disc_at(int32_t cx, int32_t cy, int32_t rad, uint16_t col)
             if (x * x + y * y <= rad * rad + rad / 2)
                 cv_pset(cx + x, cy + y, col);
 }
+static void ed_sky(int32_t hz, uint32_t haze);
 static void bell_metal(const uint8_t *p)
 {
     uint32_t ratio = p[TP_P0], idx = p[TP_P1], dec = p[TP_P2], beat = p[TP_P3];
@@ -228,13 +231,11 @@ static void bell_metal(const uint8_t *p)
     cya = 50;
     cxb = 120 + sep * two;
     cyb = 50;
+    ed_sky(70, 0);                            /* the scene's sky and water; the rings spread over it from the moon */
     for (y = 0; y < 100u; y++) {
-        uint16_t gc = mixc(GND_A, GND_B, y);      /* the ground fades from indigo to blue-teal going down */
-        uint32_t gr = gc >> 11, gg = (gc >> 5) & 63u, gb = gc & 31u;
-        cv_rect(0, (int32_t)y, 240, 1, gc);
         for (x = 42; x < 198u; x++) {
             int32_t ax = (int32_t)x - cxa, ay = (int32_t)y - cya;
-            uint32_t da = (uint32_t)(ax * ax + ay * ay), db = 0xFFFFu, ia = 0, ib = 0, r, g, b;
+            uint32_t da = (uint32_t)(ax * ax + ay * ay), db = 0xFFFFu, ia = 0, ib = 0, r, g, b, gv = swap16(cv_px[y * cv_w + x]), gr = gv >> 11, gg = (gv >> 5) & 63u, gb = gv & 31u;
             if (da <= 4096u)
                 ia = lut[d3_tab[da]];
             if (two) {
@@ -250,6 +251,15 @@ static void bell_metal(const uint8_t *p)
             b = gb + ((26u * ia + 20u * ib) >> 8);
             cv_px[y * cv_w + x] = swap16((uint16_t)((r > 31u ? 31u : r) << 11 | (g > 63u ? 63u : g) << 5 | (b > 31u ? 31u : b)));
         }
+    }
+    disc_at(cxa, cya, 11, RGB(201, 243, 238));      /* the moon (two, parted, with the beat) and its light on the water */
+    if (two)
+        disc_at(cxb, cyb, 11, RGB(201, 243, 238));
+    for (i = 0; i < 4u; i++) {
+        int32_t wy = 74 + (int32_t)i * 6;
+        cv_rect(cxa - 12 + (int32_t)i * 3, wy, 24 - (int32_t)i * 6, 1, mixc(PAL2, RGB(201, 243, 238), 60u - i * 14u));
+        if (two)
+            cv_rect(cxb - 12 + (int32_t)i * 3, wy, 24 - (int32_t)i * 6, 1, mixc(PAL2, RGB(201, 243, 238), 60u - i * 14u));
     }
 }
 
@@ -387,22 +397,28 @@ static void inst_pic(const uint8_t *p, uint32_t sub)
         }
         glow_at(px, 40, 10 + (int32_t)b / 10, ACC3, 80u + act / 2u);
         disc_at(px, 40, 2, C_WHITE);
-    } else if (inst == I_PLUCK) {            /* BOW: bow, octave, spread, drift: three constellations, further apart with spread, linked more with the bow */
-        int32_t s, n = 3 + (int32_t)b * 5 / 100, k;
-        uint32_t sd;
+    } else if (inst == I_PLUCK) {            /* BOW: bow, octave, spread, drift: three constellations (the Dipper, Cassiopeia, the Cross): octave lights more of each, bow brightens the stars and
+                                              * their faint links, spread parts them, drift sways them */
+        static const int8_t CN[3][7][2] = {{{0, 6}, {10, 9}, {19, 6}, {28, 11}, {30, 22}, {44, 25}, {42, 36}},      /* the Dipper */
+                                           {{0, 4}, {10, 24}, {20, 10}, {31, 26}, {42, 6}, {42, 6}, {42, 6}},      /* Cassiopeia (a W) */
+                                           {{20, 0}, {20, 14}, {20, 28}, {20, 40}, {4, 14}, {36, 14}, {36, 14}}};  /* the Cross */
+        static const uint8_t CL[3] = {7, 5, 6};
+        int32_t s, k;
         ed_sky(82, 0);
-        for (s = -1; s <= 1; s++) {
-            int32_t lx = 0, ly = 0, sep = 8 + (int32_t)c * 18 / 100;
-            sd = 777u + (uint32_t)(s + 1) * 31u;
+        for (s = 0; s < 3; s++) {
+            int32_t ox = 120 + (s - 1) * (62 + (int32_t)c * 22 / 100) - 22 + SIN96[((now >> 7) + (uint32_t)s * 31u) % 96u] * (int32_t)e / 1600,
+                    oy = 12 + (s == 1 ? 28 : s == 2 ? 8 : 16) + (int32_t)c * (s - 1) / 20, n = 3 + (int32_t)b * ((int32_t)CL[s] - 3) / 100;
             for (k = 0; k < n; k++) {
-                int32_t sx, sy;
-                sd = sd * 1103515245u + 12345u;
-                sx = 10 + k * 216 / (n - 1) + (int32_t)e * 24 / 100 + SIN96[((now >> 6) + (uint32_t)k * 13u) % 96u] / 40;
-                sy = 40 + s * sep + (int32_t)((sd >> 8) % 11u) - 5;
-                if (k && (a > 15u || k % 2 == 0))
-                    cv_line(lx, ly, sx, sy, mixc(PAL5, PAL0, a));
-                ed_star(sx, sy, 190u + a / 2u + act / 3u);
-                lx = sx; ly = sy;
+                int32_t sx = ox + CN[s][k][0], sy = oy + CN[s][k][1];
+                if (k && !(s == 2 && k >= 4))
+                    cv_line(ox + CN[s][k - 1][0], oy + CN[s][k - 1][1], sx, sy, mixc(GND_A, PAL3, 25u + a * 60u / 100u));
+                else if (s == 2 && k >= 4)
+                    cv_line(ox + CN[s][1][0], oy + CN[s][1][1], sx, sy, mixc(GND_A, PAL3, 25u + a * 60u / 100u));
+            }
+            for (k = 0; k < n; k++) {
+                int32_t sx = ox + CN[s][k][0], sy = oy + CN[s][k][1];
+                glow_at(sx, sy, 5, ACC3, 40u + a / 2u + act / 4u);
+                ed_star(sx, sy, 200u + a / 3u + act / 4u);
             }
         }
     } else if (inst == I_PAD && sub == 0u) { /* CHOIR: detune, voices, shape, chorus: haze clouds, scattered by the detune, softer with the shape, a wider halo with chorus */
@@ -706,6 +722,7 @@ static void bell_draw(uint32_t pg, uint32_t sub)
     int32_t x, cx = 120, cy = 48;
     char t[16];
     cv_rect(0, 0, 240, 100, PAL5);
+    clip_y = 100u;
     if (pg == PG_ENV && sub == 0u) {         /* AMP: the curve of the loudness */
         env_pic(p[TP_ATK], p[TP_DEC], p[TP_SUS], p[TP_REL], 100u, 200u);
     } else if (pg == PG_ENV) {               /* FILTER ENV: its own curve, as tall as the amount (set on EDIT 3) says */
@@ -719,17 +736,19 @@ static void bell_draw(uint32_t pg, uint32_t sub)
     } else if (sub == 1u) {                  /* STRIKE: eight partials as bars: strike the height, partial how many sound, spread the gaps, tone the colour */
         uint32_t strike = p[TP_P4], part = p[TP_P5], spread = p[TP_P6], tone = p[TP_P7], i;
         int32_t gap = 8 + (int32_t)spread * 14 / 100;
+        ed_sky(70, 0);
         for (i = 0; i < 8u; i++) {
             int32_t bx = 120 - (8 * (10 + gap)) / 2 + (int32_t)i * (10 + gap), h = (14 + (int32_t)strike * 78 / 100) * (100 - (int32_t)i * 9) / 100;
-            uint16_t c = mixc(PAL0, ACC3, tone);
+            uint16_t c = mixc(ACC2, RGB(201, 243, 238), tone);
             if ((int32_t)i * 100 / 8 >= (int32_t)part + 12)
-                c = PAL3, h = h / 3;
+                c = PAL5, h = h / 3;
             cv_rect(bx, 96 - h, 10, h, c);
         }
     } else {                                 /* FILTER: the response: flat, a peak at the cutoff, then down; env amount a ghost where it opens to */
         filter_pic(p[TP_CUT], p[TP_RES], p[TP_KEYT], p[TP_FENV]);
     }
     /* the four values, big, under the picture: a small name and the number, each centred in its segment */
+    clip_y = 162u;
     knob_stripe();
     for (k = 0; k < nk; k++) {
         uint32_t ref = page_ref(pg, sub, k);
