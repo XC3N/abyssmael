@@ -182,6 +182,7 @@ static void disc_at(int32_t cx, int32_t cy, int32_t rad, uint16_t col)
             if (x * x + y * y <= rad * rad + rad / 2)
                 cv_pset(cx + x, cy + y, col);
 }
+static void ed_sky(int32_t hz, uint32_t haze);
 static void bell_metal(const uint8_t *p)
 {
     uint32_t ratio = p[TP_P0], idx = p[TP_P1], dec = p[TP_P2], beat = p[TP_P3];
@@ -228,13 +229,11 @@ static void bell_metal(const uint8_t *p)
     cya = 50;
     cxb = 120 + sep * two;
     cyb = 50;
+    ed_sky(70, 0);                            /* the scene's sky and water; the rings spread over it from the moon */
     for (y = 0; y < 100u; y++) {
-        uint16_t gc = mixc(GND_A, GND_B, y);      /* the ground fades from indigo to blue-teal going down */
-        uint32_t gr = gc >> 11, gg = (gc >> 5) & 63u, gb = gc & 31u;
-        cv_rect(0, (int32_t)y, 240, 1, gc);
         for (x = 42; x < 198u; x++) {
             int32_t ax = (int32_t)x - cxa, ay = (int32_t)y - cya;
-            uint32_t da = (uint32_t)(ax * ax + ay * ay), db = 0xFFFFu, ia = 0, ib = 0, r, g, b;
+            uint32_t da = (uint32_t)(ax * ax + ay * ay), db = 0xFFFFu, ia = 0, ib = 0, r, g, b, gv = swap16(cv_px[y * cv_w + x]), gr = gv >> 11, gg = (gv >> 5) & 63u, gb = gv & 31u;
             if (da <= 4096u)
                 ia = lut[d3_tab[da]];
             if (two) {
@@ -250,6 +249,15 @@ static void bell_metal(const uint8_t *p)
             b = gb + ((26u * ia + 20u * ib) >> 8);
             cv_px[y * cv_w + x] = swap16((uint16_t)((r > 31u ? 31u : r) << 11 | (g > 63u ? 63u : g) << 5 | (b > 31u ? 31u : b)));
         }
+    }
+    disc_at(cxa, cya, 11, RGB(201, 243, 238));      /* the moon (two, parted, with the beat) and its light on the water */
+    if (two)
+        disc_at(cxb, cyb, 11, RGB(201, 243, 238));
+    for (i = 0; i < 4u; i++) {
+        int32_t wy = 74 + (int32_t)i * 6;
+        cv_rect(cxa - 12 + (int32_t)i * 3, wy, 24 - (int32_t)i * 6, 1, mixc(PAL2, RGB(201, 243, 238), 60u - i * 14u));
+        if (two)
+            cv_rect(cxb - 12 + (int32_t)i * 3, wy, 24 - (int32_t)i * 6, 1, mixc(PAL2, RGB(201, 243, 238), 60u - i * 14u));
     }
 }
 
@@ -719,11 +727,12 @@ static void bell_draw(uint32_t pg, uint32_t sub)
     } else if (sub == 1u) {                  /* STRIKE: eight partials as bars: strike the height, partial how many sound, spread the gaps, tone the colour */
         uint32_t strike = p[TP_P4], part = p[TP_P5], spread = p[TP_P6], tone = p[TP_P7], i;
         int32_t gap = 8 + (int32_t)spread * 14 / 100;
+        ed_sky(70, 0);
         for (i = 0; i < 8u; i++) {
             int32_t bx = 120 - (8 * (10 + gap)) / 2 + (int32_t)i * (10 + gap), h = (14 + (int32_t)strike * 78 / 100) * (100 - (int32_t)i * 9) / 100;
-            uint16_t c = mixc(PAL0, ACC3, tone);
+            uint16_t c = mixc(ACC2, RGB(201, 243, 238), tone);
             if ((int32_t)i * 100 / 8 >= (int32_t)part + 12)
-                c = PAL3, h = h / 3;
+                c = PAL5, h = h / 3;
             cv_rect(bx, 96 - h, 10, h, c);
         }
     } else {                                 /* FILTER: the response: flat, a peak at the cutoff, then down; env amount a ghost where it opens to */
