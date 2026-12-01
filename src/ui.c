@@ -15,6 +15,8 @@ static struct {
     uint32_t wk_at;                      /* when the held white key went down */
     int8_t hold_step;                    /* SEQ 3, STEP: the white key held (K1 sets its note), -1 none */
     uint8_t hold_turned;
+    int32_t kcents[NKEYS];               /* ... its cents in the scale, and the track it went to (a note off goes to the same one) */
+    uint8_t ktrk[NKEYS];
     int32_t knote[NKEYS];                /* the note each key started (so a key's note off finds it) */
     uint32_t selk;                       /* the keys pressed as a root with SEL held, until they are let go */
     uint32_t seq_at;                     /* when the SEQ button went down (0: not held) */
@@ -323,11 +325,13 @@ static void track_pick(uint32_t t)
     app_say_quiet(s, INST_NAME[sc.tp[t][TP_INST]]);
 }
 
+static int32_t scale_key_oct(void)
+{
+    return INST_OCT[sc.tp[cur_trk][TP_INST]] + (int32_t)sc.tp[cur_trk][TP_OCT] - 3;
+}
 static int32_t scale_key_note(uint32_t wi)
 {
-    int32_t oct = 3 + 0;
-    (void)oct;
-    return degree_note((int32_t)wi, INST_OCT[sc.tp[cur_trk][TP_INST]] + (int32_t)sc.tp[cur_trk][TP_OCT] - 3);
+    return degree_note((int32_t)wi, scale_key_oct());
 }
 
 /* ---------------------------------------------------- the black keys (scale mode) ---
@@ -862,10 +866,12 @@ static void input(void)
         if (pressed & bit) {
             int32_t note = scale_mode ? scale_key_note(wi) + 12 * ((int32_t)ui.oct - 3) : 53 + (int32_t)k + 12 * ((int32_t)ui.oct - 3);
             ui.knote[k] = note;
-            key_event(cur_trk, note, 100, 1);
+            ui.ktrk[k] = cur_trk;
+            ui.kcents[k] = scale_mode ? degree_cents((int32_t)wi, scale_key_oct()) : 0;
+            key_event_c(cur_trk, note, ui.kcents[k], 100, 1);
             plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)note << 16 | 100u << 24, TO_USB);
         } else {
-            key_event(cur_trk, ui.knote[k], 0, 0);
+            key_event_c(ui.ktrk[k], ui.knote[k], ui.kcents[k], 0, 0);
             plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)ui.knote[k] << 16, TO_USB);
         }
     }
