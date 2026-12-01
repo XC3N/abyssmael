@@ -397,22 +397,28 @@ static void inst_pic(const uint8_t *p, uint32_t sub)
         }
         glow_at(px, 40, 10 + (int32_t)b / 10, ACC3, 80u + act / 2u);
         disc_at(px, 40, 2, C_WHITE);
-    } else if (inst == I_PLUCK) {            /* BOW: bow, octave, spread, drift: three constellations, further apart with spread, linked more with the bow */
-        int32_t s, n = 3 + (int32_t)b * 5 / 100, k;
-        uint32_t sd;
+    } else if (inst == I_PLUCK) {            /* BOW: bow, octave, spread, drift: three constellations (the Dipper, Cassiopeia, the Cross): octave lights more of each, bow brightens the stars and
+                                              * their faint links, spread parts them, drift sways them */
+        static const int8_t CN[3][7][2] = {{{0, 6}, {10, 9}, {19, 6}, {28, 11}, {30, 22}, {44, 25}, {42, 36}},      /* the Dipper */
+                                           {{0, 4}, {10, 24}, {20, 10}, {31, 26}, {42, 6}, {42, 6}, {42, 6}},      /* Cassiopeia (a W) */
+                                           {{20, 0}, {20, 14}, {20, 28}, {20, 40}, {4, 14}, {36, 14}, {36, 14}}};  /* the Cross */
+        static const uint8_t CL[3] = {7, 5, 6};
+        int32_t s, k;
         ed_sky(82, 0);
-        for (s = -1; s <= 1; s++) {
-            int32_t lx = 0, ly = 0, sep = 8 + (int32_t)c * 18 / 100;
-            sd = 777u + (uint32_t)(s + 1) * 31u;
+        for (s = 0; s < 3; s++) {
+            int32_t ox = 120 + (s - 1) * (62 + (int32_t)c * 22 / 100) - 22 + SIN96[((now >> 7) + (uint32_t)s * 31u) % 96u] * (int32_t)e / 1600,
+                    oy = 12 + (s == 1 ? 28 : s == 2 ? 8 : 16) + (int32_t)c * (s - 1) / 20, n = 3 + (int32_t)b * ((int32_t)CL[s] - 3) / 100;
             for (k = 0; k < n; k++) {
-                int32_t sx, sy;
-                sd = sd * 1103515245u + 12345u;
-                sx = 10 + k * 216 / (n - 1) + (int32_t)e * 24 / 100 + SIN96[((now >> 6) + (uint32_t)k * 13u) % 96u] / 40;
-                sy = 40 + s * sep + (int32_t)((sd >> 8) % 11u) - 5;
-                if (k && (a > 15u || k % 2 == 0))
-                    cv_line(lx, ly, sx, sy, mixc(PAL5, PAL0, a));
-                ed_star(sx, sy, 190u + a / 2u + act / 3u);
-                lx = sx; ly = sy;
+                int32_t sx = ox + CN[s][k][0], sy = oy + CN[s][k][1];
+                if (k && !(s == 2 && k >= 4))
+                    cv_line(ox + CN[s][k - 1][0], oy + CN[s][k - 1][1], sx, sy, mixc(GND_A, PAL3, 25u + a * 60u / 100u));
+                else if (s == 2 && k >= 4)
+                    cv_line(ox + CN[s][1][0], oy + CN[s][1][1], sx, sy, mixc(GND_A, PAL3, 25u + a * 60u / 100u));
+            }
+            for (k = 0; k < n; k++) {
+                int32_t sx = ox + CN[s][k][0], sy = oy + CN[s][k][1];
+                glow_at(sx, sy, 5, ACC3, 40u + a / 2u + act / 4u);
+                ed_star(sx, sy, 200u + a / 3u + act / 4u);
             }
         }
     } else if (inst == I_PAD && sub == 0u) { /* CHOIR: detune, voices, shape, chorus: haze clouds, scattered by the detune, softer with the shape, a wider halo with chorus */
