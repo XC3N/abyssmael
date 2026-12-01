@@ -69,7 +69,7 @@ volatile uint8_t rec_mode, rec_dirty;
 volatile uint8_t trk_latch[NTRK];        /* the UI's: each track's latch */
 static uint8_t lat_prev[NTRK], lat_bits[NTRK][16], keys_down[NTRK];   /* lat_bits: the notes latched (no arp); keys_down: keys physically down */
 static uint32_t step_tick[NTRK];         /* the clock tick a track's pattern last stepped on */
-static uint16_t seq_n[NTRK];             /* steps run since play started: pass = seq_n / length */
+static uint32_t seq_n[NTRK];             /* steps run since play started: pass = seq_n / length */
 static int8_t drift_h[NTRK], drift_r[NTRK];   /* EUCL DRIFT: how far the hits and rotation have wandered */
 static uint8_t prev_ok[NTRK];            /* the last tested hit played (for PRE) */
 static uint32_t last_play[NTRK];         /* the clock tick of a track's last note, plus one */
@@ -251,7 +251,8 @@ static void gen_step(uint32_t t, float tick_s)
 }
 
 static void arp_play(uint32_t t, float tick_s, uint32_t rt, uint32_t n);
-static void held_remove(uint32_t t, uint32_t note);
+static void held_remove(uint32_t t, uint32_t note, int32_t cents);
+static void held_remove_at(uint32_t t, uint32_t i);
 static void arp_step(uint32_t t, float tick_s)
 {
     static const uint8_t AR[4] = {1, 2, 4, 8};
@@ -265,7 +266,7 @@ static void arp_step(uint32_t t, float tick_s)
         arp_play(t, tick_s, rt, n);
     for (i = 0; i < held_n[t];)                      /* sequenced notes run out after their gate */
         if (hlife[t][i] && !--hlife[t][i]) {
-            held_remove(t, held[t][i]);
+            held_remove_at(t, i);
         } else {
             i++;
         }
@@ -312,16 +313,23 @@ static void held_add(uint32_t t, uint32_t note, int32_t cents, uint32_t life)
     hlife[t][i] = (uint8_t)life;
     held_n[t]++;
 }
-static void held_remove(uint32_t t, uint32_t note)
+static void held_remove_at(uint32_t t, uint32_t i)
 {
-    uint32_t i, j;
+    uint32_t j;
+    for (j = i; j + 1u < held_n[t]; j++)
+        held[t][j] = held[t][j + 1], hlife[t][j] = hlife[t][j + 1], hcent[t][j] = hcent[t][j + 1];
+    held_n[t]--;
+}
+
+/* a key let go: the keyboard's entry of that note (not a sequenced one of the same pitch), the same cents if there are two */
+static void held_remove(uint32_t t, uint32_t note, int32_t cents)
+{
+    uint32_t i, at = held_n[t];
     for (i = 0; i < held_n[t]; i++)
-        if (held[t][i] == note) {
-            for (j = i; j + 1u < held_n[t]; j++)
-                held[t][j] = held[t][j + 1], hlife[t][j] = hlife[t][j + 1], hcent[t][j] = hcent[t][j + 1];
-            held_n[t]--;
-            return;
-        }
+        if (held[t][i] == note && !hlife[t][i] && (at == held_n[t] || hcent[t][i] == cents))
+            at = i;
+    if (at < held_n[t])
+        held_remove_at(t, at);
 }
 
 
@@ -331,7 +339,7 @@ static void held_clear_keys(uint32_t t)
     uint32_t i = 0;
     while (i < held_n[t]) {
         if (!hlife[t][i])
-            held_remove(t, held[t][i]);
+            held_remove_at(t, i);
         else
             i++;
     }
@@ -477,7 +485,7 @@ static void rv_block(uint32_t n, float tl, uint32_t bar)
     float now = clk_now(tl), ahead = now + (float)n / tl;   /* tl is the tick's length in samples */
     for (t = 0; t < RV_TRK; t++) {
         const uint8_t *p = sc.tp[t];
-        if (!p[TP_RVAMT] || !playing) {
+        if (!p[TP_RVAMT]) {
             rv_qn[t] = 0;
             continue;
         }
@@ -555,7 +563,7 @@ static void key_play(const kev_t *e)
             if (keys_down[t])
                 keys_down[t]--;
             if (!trk_latch[t])                      /* latched: the notes stay when the keys go up */
-                held_remove(t, e->note);
+                held_remove(t, e->note, e->cents);
         }
         return;
     }
