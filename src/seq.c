@@ -64,7 +64,10 @@ uint32_t track_audible(uint32_t t)
 uint8_t seq_pos[NTRK], seq_cur[NTRK];
 static int8_t seq_dir[NTRK] = {1, 1, 1, 1, 1};
 uint8_t eu_hits_now[NTRK], eu_rot_now[NTRK];
+volatile uint32_t seq_step_n[NTRK];
 volatile uint8_t rec_mode, rec_dirty;
+volatile uint8_t trk_latch[NTRK];        /* the UI's: each track's latch */
+static uint8_t lat_prev[NTRK], lat_bits[NTRK][16], keys_down[NTRK];   /* lat_bits: the notes latched (no arp); keys_down: keys physically down */
 static uint32_t step_tick[NTRK];         /* the clock tick a track's pattern last stepped on */
 static uint16_t seq_n[NTRK];             /* steps run since play started: pass = seq_n / length */
 static int8_t drift_h[NTRK], drift_r[NTRK];   /* EUCL DRIFT: how far the hits and rotation have wandered */
@@ -136,6 +139,7 @@ static void pat_step(uint32_t t, float tick_s, uint32_t rt, int32_t oct)
     uint32_t len, k;
     float chance;
     step_tick[t] = clk_tick;
+    seq_step_n[t]++;
     if (p[TP_SMODE] == 1u) {                 /* EUCLID */
         int32_t h, hits, rot, pos;
         len = p[TP_ELEN];
@@ -321,15 +325,31 @@ static void held_remove(uint32_t t, uint32_t note)
 }
 
 
-/* REVENANT (tracks 1-3): the last 16 keys played live are remembered with their times and lengths. Now and then, on a bar,
- * a short phrase of them is picked and replayed later as an echo: its timing loosened (LOOSE), some notes moved within the
- * scale (WARP), and each voice aged (HAUNT: duller, wobblier, in engines.c). All of it is at event rate: nothing per sample. */
+/* the arpeggio's list without the keys: only the sequencer's timed notes stay */
+static void held_clear_keys(uint32_t t)
+{
+    uint32_t i = 0;
+    while (i < held_n[t]) {
+        if (!hlife[t][i])
+            held_remove(t, held[t][i]);
+        else
+            i++;
+    }
+}
+
+/* REVENANT (tracks 1-3): the last 32 keys played live are remembered with their times and lengths (the clock's own ticks,
+ * so bars line up). Now and then, on a bar, something is picked from the memory and replayed later as an echo: either a
+ * short phrase (WINDOW low: 1 to 4 notes) or a whole window of 1 to 4 bars, silences included. Its timing is loosened
+ * (LOOSE), some notes are moved within the scale (WARP), and each voice is aged (HAUNT: duller, wobblier, in engines.c).
+ * All of it is at event rate: nothing per sample. */
 #define RV_TRK 3u
+#define RV_MEM 32u
+#define RV_QN 16u
 typedef struct { float t; uint8_t note, vel, len; int8_t cents; } rvev_t;
 typedef struct { float due, haunt; uint8_t note, vel, len; int8_t cents; } rvq_t;
-static rvev_t rv_ev[RV_TRK][16];
+static rvev_t rv_ev[RV_TRK][RV_MEM];
 static uint8_t rv_n[RV_TRK], rv_w[RV_TRK];
-static rvq_t rv_q[RV_TRK][8];
+static rvq_t rv_q[RV_TRK][RV_QN];
 static uint8_t rv_qn[RV_TRK];
 
 static float clk_now(float tl)           /* the clock's position in ticks, between the ticks too */
@@ -350,12 +370,12 @@ static void rv_key(uint32_t t, const kev_t *e, float tl)
         v->cents = e->cents;
         v->vel = e->vel;
         v->len = 0;
-        rv_w[t] = (uint8_t)((rv_w[t] + 1u) & 15u);
-        if (rv_n[t] < 16u)
+        rv_w[t] = (uint8_t)((rv_w[t] + 1u) % RV_MEM);
+        if (rv_n[t] < RV_MEM)
             rv_n[t]++;
     } else {
         for (i = 0; i < rv_n[t]; i++) {                  /* the latest note of this pitch still open: close it */
-            rvev_t *v = &rv_ev[t][(rv_w[t] + 15u - i) & 15u];
+            rvev_t *v = &rv_ev[t][(rv_w[t] + 2u * RV_MEM - 1u - i) % RV_MEM];
             if (v->note == e->note && !v->len) {
                 float d = now - v->t;
                 v->len = (uint8_t)(d < 1.0f ? 1.0f : d > 255.0f ? 255.0f : d);
@@ -378,58 +398,75 @@ static int32_t rv_degree(int32_t cents)
     return best;
 }
 
-/* pick a phrase from the memory and queue its notes */
+/* queue one remembered note, rel ticks into the echo: loosened, maybe warped, aged */
+static void rv_add(uint32_t t, const rvev_t *e, float base, float rel)
+{
+    const uint8_t *p = sc.tp[t];
+    float loose = (float)p[TP_RVLOOSE], pw = pct(p[TP_RVWARP]);
+    int32_t note = e->note, cents = e->cents, g, olen = SCALE_LEN[sc.gp[GP_SCALE]];
+    rvq_t *q;
+    if (loose < 25.0f) {                                  /* LOOSE low: snapped to the eighths */
+        rel = (float)(2u * (uint32_t)(rel * 0.5f + 0.5f));
+    } else {
+        rel = (float)(uint32_t)(rel + 0.5f);              /* the sixteenths */
+        if (loose >= 50.0f && (((uint32_t)base + (uint32_t)rel) & 1u))   /* swing: the offbeats late */
+            rel += 0.33f * pct((uint32_t)(loose < 75.0f ? (loose - 50.0f) * 4.0f : 100.0f));
+        if (loose >= 75.0f)                               /* free: drifting and stretched */
+            rel = rel * (1.0f + 0.12f * am_rnds()) + 0.5f * am_rnds() * (loose - 75.0f) * 0.04f;
+    }
+    g = rv_degree(note * 100 + cents);                    /* always a note of the scale as it is now (the key may have drifted) */
+    if (am_rndf() < pw) {                                 /* WARP: another note of the scale, now and then an octave away */
+        static const int8_t MV[4] = {-2, -1, 1, 2};
+        g += MV[am_rnd() & 3u];
+        if (am_rndf() < pw * 0.15f)
+            g += am_rnd() & 1u ? olen : -olen;
+    }
+    note = degree_note(g, 0);
+    cents = degree_cents(g, 0);
+    if (note < 12 || note > 115 || rv_qn[t] >= RV_QN)
+        return;
+    q = &rv_q[t][rv_qn[t]++];
+    q->due = base + (rel < 0.0f ? 0.0f : rel);
+    q->note = (uint8_t)note;
+    q->cents = (int8_t)cents;
+    q->vel = (uint8_t)(e->vel * (0.4f + 0.3f * am_rndf()));
+    q->len = e->len ? e->len : 4u;
+    q->haunt = pct(p[TP_RVHAUNT]) * (0.6f + 0.4f * am_rndf());
+}
+
+/* pick something from the memory and queue its notes. WINDOW 25 and up: a bar-aligned stretch of 1 to 4 bars of what was
+ * played, rests and all, replayed from the next bar (plus LAG); below that, a short phrase of up to 4 notes after LAG */
 static void rv_phrase(uint32_t t, float tl)
 {
     const uint8_t *p = sc.tp[t];
-    uint32_t n = rv_n[t], s0 = n ? am_rnd() % n : 0, i, k = 0, maxk = 1u + am_rnd() % 4u;
-    float now = clk_now(tl), due0 = (float)(uint32_t)now + 1.0f + (float)(uint32_t)(2.0f + pct(p[TP_RVLAG]) * 62.0f);
-    float loose = (float)p[TP_RVLOOSE], t0 = 0.0f, prev = 0.0f;
-    int32_t olen = SCALE_LEN[sc.gp[GP_SCALE]];
+    uint32_t n = rv_n[t], i, k = 0, s0;
+    float now = clk_now(tl), lag = (float)(uint32_t)(pct(p[TP_RVLAG]) * 62.0f);
     if (!n || rv_qn[t])
         return;
-    for (i = s0; i < n && k < maxk; i++) {
-        const rvev_t *e = &rv_ev[t][(rv_w[t] + 16u - n + i) & 15u];
-        float rel, due, pw = pct(p[TP_RVWARP]);
-        int32_t note = e->note, cents = e->cents, g;
-        rvq_t *q;
-        if (!k)
-            t0 = prev = e->t;
-        rel = e->t - t0;
-        if (rel > 48.0f || e->t - prev > 24.0f)
-            break;
-        prev = e->t;
-        if (loose < 25.0f) {                              /* LOOSE low: snapped to the eighths */
-            rel = (float)(2u * (uint32_t)(rel * 0.5f + 0.5f));
-        } else {
-            rel = (float)(uint32_t)(rel + 0.5f);          /* the sixteenths */
-            if (loose >= 50.0f && (((uint32_t)due0 + (uint32_t)rel) & 1u))   /* swing: the offbeats late */
-                rel += 0.33f * pct((uint32_t)(loose < 75.0f ? (loose - 50.0f) * 4.0f : 100.0f));
-            if (loose >= 75.0f)                           /* free: drifting and stretched */
-                rel = rel * (1.0f + 0.25f * am_rnds()) + 0.5f * am_rnds() * (loose - 75.0f) * 0.04f;
+    s0 = am_rnd() % n;
+    if (p[TP_RVLEN] >= 25u) {
+        uint32_t bars = 1u + (uint32_t)(p[TP_RVLEN] - 25u) / 19u;
+        float ws = (float)((uint32_t)(rv_ev[t][(rv_w[t] + RV_MEM - n + s0) % RV_MEM].t / 16.0f) * 16u);
+        float wend = ws + 16.0f * (float)(bars > 4u ? 4u : bars);
+        float base = (float)((uint32_t)(now / 16.0f) * 16u + 16u) + lag;   /* the next bar, then LAG */
+        for (i = 0; i < n; i++) {
+            const rvev_t *e = &rv_ev[t][(rv_w[t] + RV_MEM - n + i) % RV_MEM];
+            if (e->t >= ws && e->t < wend)
+                rv_add(t, e, base, e->t - ws);
         }
-        due = due0 + (rel < 0.0f ? 0.0f : rel);
-        g = rv_degree(note * 100 + cents);
-        if (am_rndf() < pw) {                             /* WARP: another note of the scale, now and then an octave away */
-            static const int8_t MV[4] = {-2, -1, 1, 2};
-            g += MV[am_rnd() & 3u];
-            if (am_rndf() < pw * 0.15f)
-                g += am_rnd() & 1u ? olen : -olen;
-            note = degree_note(g, 0);
-            cents = degree_cents(g, 0);
+    } else {
+        uint32_t maxk = 1u + am_rnd() % 4u;
+        float base = (float)(uint32_t)now + 1.0f + (float)(uint32_t)(2.0f + pct(p[TP_RVLAG]) * 62.0f), t0 = 0.0f, prev = 0.0f;
+        for (i = s0; i < n && k < maxk; i++) {
+            const rvev_t *e = &rv_ev[t][(rv_w[t] + RV_MEM - n + i) % RV_MEM];
+            if (!k)
+                t0 = prev = e->t;
+            if (e->t - t0 > 48.0f || e->t - prev > 24.0f)
+                break;
+            prev = e->t;
+            rv_add(t, e, base, e->t - t0);
+            k++;
         }
-        if (note < 12 || note > 115)
-            continue;
-        if (rv_qn[t] >= 8u)
-            break;
-        q = &rv_q[t][rv_qn[t]++];
-        q->due = due;
-        q->note = (uint8_t)note;
-        q->cents = (int8_t)cents;
-        q->vel = (uint8_t)(e->vel * (0.4f + 0.3f * am_rndf()));
-        q->len = e->len ? e->len : 4u;
-        q->haunt = pct(p[TP_RVHAUNT]) * (0.6f + 0.4f * am_rndf());
-        k++;
     }
 }
 
@@ -437,7 +474,7 @@ static void rv_phrase(uint32_t t, float tl)
 static void rv_block(uint32_t n, float tl, uint32_t bar)
 {
     uint32_t t, i;
-    float now = clk_now(tl), ahead = now + (float)n / (tl * 1.0f);   /* tl is the tick's length in samples */
+    float now = clk_now(tl), ahead = now + (float)n / tl;   /* tl is the tick's length in samples */
     for (t = 0; t < RV_TRK; t++) {
         const uint8_t *p = sc.tp[t];
         if (!p[TP_RVAMT] || !playing) {
@@ -508,16 +545,63 @@ static void key_play(const kev_t *e)
     if (e->on && rec_mode == 1u && playing)
         rec_key(t, e, 15.0f / (float)sc.gp[GP_TEMPO]);
     if (sc.tp[t][TP_ARPON] && sc.tp[t][TP_ARPSRC] != 1u) {   /* with the arpeggio, keys only add notes to its list */
-        if (e->on)
+        if (e->on) {
+            if (trk_latch[t] && !keys_down[t])      /* latched: the first key of a new chord drops the old one */
+                held_clear_keys(t);
+            if (keys_down[t] < 255u)
+                keys_down[t]++;
             held_add(t, e->note, e->cents, 0u);
-        else
-            held_remove(t, e->note);
+        } else {
+            if (keys_down[t])
+                keys_down[t]--;
+            if (!trk_latch[t])                      /* latched: the notes stay when the keys go up */
+                held_remove(t, e->note);
+        }
         return;
     }
-    if (e->on)
+    if (e->on) {
+        uint8_t *lb = &lat_bits[t][e->note >> 3];
+        if (trk_latch[t] && (*lb >> (e->note & 7u) & 1u)) {   /* latched and pressed again: let it go */
+            *lb = (uint8_t)(*lb & ~(1u << (e->note & 7u)));
+            voice_release_note(t, e->note);
+            return;
+        }
         voice_start_c(t, e->note, e->cents, (float)e->vel / 127.0f, -1);
-    else
+        if (trk_latch[t])
+            *lb = (uint8_t)(*lb | 1u << (e->note & 7u));
+    } else if (!(lat_bits[t][e->note >> 3] >> (e->note & 7u) & 1u)) {
         voice_release_note(t, e->note);
+    }
+}
+
+/* a track's latch turned off: everything it was holding goes */
+static void latch_release(uint32_t t)
+{
+    uint32_t n;
+    for (n = 0; n < 128u; n++)
+        if (lat_bits[t][n >> 3] >> (n & 7u) & 1u)
+            voice_release_note(t, (int32_t)n);
+    for (n = 0; n < 16u; n++)
+        lat_bits[t][n] = 0;
+    held_clear_keys(t);
+}
+
+/* the key changed from outside (SEL and the keys, later a SEL sequencer): at the next bar if it is playing, at once if not */
+volatile int8_t key_req = -1;
+volatile uint8_t key_req_now;
+void key_request(uint32_t key, uint32_t now)
+{
+    key_req_now = (uint8_t)now;
+    key_req = (int8_t)(key % 12u);
+}
+static uint32_t key_apply(uint32_t bar)
+{
+    int32_t k = key_req;
+    if (k < 0 || (!bar && playing && !key_req_now))
+        return 0;
+    sc.gp[GP_KEY] = (uint8_t)k;
+    key_req = -1;
+    return 1;
 }
 
 static void drift_bar(void)
@@ -541,6 +625,11 @@ void seq_block(uint32_t n)
 {
     uint32_t t, bar_tick;
     float tick_s = 15.0f / (float)sc.gp[GP_TEMPO];
+    for (t = 0; t < NTRK; t++) {                   /* a latch turned off lets its notes go */
+        if (lat_prev[t] && !trk_latch[t])
+            latch_release(t);
+        lat_prev[t] = trk_latch[t];
+    }
     /* the keys and MIDI in */
     while (kq_r != kq_w) {
         key_play(&kq[kq_r & 31u]);
@@ -578,6 +667,7 @@ void seq_block(uint32_t n)
     }
     was_playing = playing;
     bar_tick = 0;
+    key_apply(0u);                                 /* a key asked for while stopped, or to change at once */
     /* the clock: sixteenths, swung */
     clk_left -= (float)n;
     while (clk_left <= 0.0f) {
@@ -587,7 +677,8 @@ void seq_block(uint32_t n)
             arp_step(t, tick_s);
         }
         if (clk_tick % 16u == 0u) {
-            drift_bar();
+            if (!key_apply(1u))
+                drift_bar();
             bar_tick = 1;
         }
         clk_left += tick_s * SR * (clk_tick & 1u ? 1.0f - sw : 1.0f + sw);
@@ -600,8 +691,13 @@ void seq_block(uint32_t n)
 void seq_panic(void)
 {
     uint32_t k;
-    for (k = 0; k < NTRK; k++)
+    for (k = 0; k < NTRK; k++) {
+        uint32_t j;
         held_n[k] = 0;
+        keys_down[k] = 0;
+        for (j = 0; j < 16u; j++)
+            lat_bits[k][j] = 0;
+    }
     for (k = 0; k < RV_TRK; k++)
         rv_qn[k] = 0;
 }

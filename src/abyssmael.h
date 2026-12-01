@@ -25,8 +25,8 @@ enum { I_DRONE, I_PAD, I_BELL, I_PLUCK, I_TEXTURE, NINST };
 static const char *const INST_NAME[NINST] = {"DRONE", "PAD", "BELL", "PLUCK", "TEXTURE"};
 static const char *const INST_P[NINST][8] = {
     {"DETUNE", "FIFTH", "OCTAVE", "SUB", "BREATH", "DRIVE", "DRIFT", "NOISE"},
-    {"DETUNE", "VOICES", "SHAPE", "CHORUS", "HARMONIC", "VIBRATO", "AIR", "WIDTH"},
-    {"RATIO", "INDEX", "INDEX DECAY", "BEAT", "STRIKE", "PARTIAL", "SPREAD", "TONE"},
+    {"DETUNE", "BLEND", "SHAPE", "CHORUS", "HARMONIC", "VIBRATO", "AIR", "WIDTH"},
+    {"RATIO", "DEPTH", "DECAY", "DETUNE", "STRIKE", "PARTIAL", "SPREAD", "TONE"},
     {"DAMP", "BRIGHT", "SUSTAIN", "POSITION", "BOW", "OCTAVE", "SPREAD", "DRIFT"},
     {"COLOR", "WIDTH", "GUST", "DEPTH", "CRACKLE", "PITCHED", "MOVE", "HISS"},
 };
@@ -55,7 +55,9 @@ static const int16_t SCALE_CENT[NSCALE][7] = {
     {0, 150, 316, 498, 702, 792, 996}};             /* BAYATI: the quarter-tone second */
 static const char *const NOTE_NAME[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
 static const char *const LFO_SHAPE[6] = {"SINE", "TRIANGLE", "SAW", "SQUARE", "RANDOM", "DRIFT"};
-static const char *const LFO_TGT[6] = {"PITCH", "CUTOFF", "LEVEL", "PAN", "SOUND A", "SOUND B"};
+/* the LFO targets: 4 and up are the instrument's own 1st..8th values (named from INST_P on the screen) */
+static const char *const LFO_TGT[12] = {"PITCH", "CUTOFF", "LEVEL", "PAN", "VALUE 1", "VALUE 2", "VALUE 3", "VALUE 4",
+                                        "VALUE 5", "VALUE 6", "VALUE 7", "VALUE 8"};
 static const char *const RATE_NAME[7] = {"1/16", "1/8", "1/4", "1/2", "1 BAR", "2 BARS", "4 BARS"};
 static const uint8_t RATE_TICKS[7] = {1, 2, 4, 8, 16, 32, 64};
 static const char *const ARP_RATE[4] = {"1/16", "1/8", "1/4", "1/2"};
@@ -93,7 +95,7 @@ enum {   /* a track's values */
     TP_SMODE, TP_EHITS, TP_ELEN, TP_EROT, TP_ECHANCE, TP_SLEN, TP_SDIR, TP_SCHANCE, TP_SMUT,
     TP_EDIR, TP_EDRIFT,
     TP_ARPON, TP_ARPRATE, TP_ARPPAT, TP_ARPGATE, TP_ARPSRC,
-    TP_RVAMT, TP_RVLAG, TP_RVWARP, TP_RVLOOSE, TP_RVHAUNT,   /* REVENANT (tracks 1-3) */
+    TP_RVAMT, TP_RVLAG, TP_RVWARP, TP_RVLOOSE, TP_RVHAUNT, TP_RVLEN,   /* REVENANT (tracks 1-3) */
     TP_LEVEL, TP_PAN, TP_DSEND, TP_RSEND, TP_MUTE, TP_SOLO,
     TP_FATK, TP_FDEC, TP_FSUS, TP_FREL, NTP   /* the filter's own ADSR; ENV AMOUNT (TP_FENV) is its depth */
 };
@@ -126,8 +128,8 @@ static const pdesc_t TPD[NTP] = {
     {"RELEASE", 0, 100, K_PCT, 2, 0}, {"CUTOFF", 0, 100, K_PCT, 2, 0}, {"RESONANCE", 0, 100, K_PCT, 2, 0},
     {"ENV AMOUNT", 0, 100, K_PCT, 2, 0}, {"KEY TRACK", 0, 100, K_PCT, 2, 0},
     {"LFO1 RATE", 0, 100, K_PCT, 2, 0}, {"LFO1 DEPTH", 0, 100, K_PCT, 2, 0}, {"LFO1 SHAPE", 0, 5, K_ENUM, 1, LFO_SHAPE},
-    {"LFO1 TARGET", 0, 5, K_ENUM, 1, LFO_TGT}, {"LFO2 RATE", 0, 100, K_PCT, 2, 0}, {"LFO2 DEPTH", 0, 100, K_PCT, 2, 0},
-    {"LFO2 SHAPE", 0, 5, K_ENUM, 1, LFO_SHAPE}, {"LFO2 TARGET", 0, 5, K_ENUM, 1, LFO_TGT},
+    {"LFO1 TARGET", 0, 11, K_ENUM, 1, LFO_TGT}, {"LFO2 RATE", 0, 100, K_PCT, 2, 0}, {"LFO2 DEPTH", 0, 100, K_PCT, 2, 0},
+    {"LFO2 SHAPE", 0, 5, K_ENUM, 1, LFO_SHAPE}, {"LFO2 TARGET", 0, 11, K_ENUM, 1, LFO_TGT},
     {"DENSITY", 0, 100, K_PCT, 2, 0}, {"RATE", 0, 6, K_ENUM, 1, RATE_NAME}, {"LENGTH", 0, 100, K_PCT, 2, 0},
     {"RANGE", 0, 100, K_PCT, 2, 0}, {"STEPS", 1, 16, K_PCT, 1, 0}, {"DEJA VU", 0, 100, K_PCT, 2, 0},
     {"OCTAVE", 0, 6, K_OCT, 1, 0}, {"ACCENT", 0, 100, K_PCT, 2, 0},
@@ -140,7 +142,7 @@ static const pdesc_t TPD[NTP] = {
     {"PATTERN", 0, 3, K_ENUM, 1, ARP_PAT}, {"ARP GATE", 0, 100, K_PCT, 2, 0},
     {"ARP FROM", 0, 2, K_ENUM, 1, ARP_SRC},
     {"REVENANT", 0, 100, K_PCT, 2, 0}, {"LAG", 0, 100, K_PCT, 2, 0}, {"WARP", 0, 100, K_PCT, 2, 0},
-    {"LOOSE", 0, 100, K_PCT, 2, 0}, {"HAUNT", 0, 100, K_PCT, 2, 0},
+    {"LOOSE", 0, 100, K_PCT, 2, 0}, {"HAUNT", 0, 100, K_PCT, 2, 0}, {"WINDOW", 0, 100, K_PCT, 2, 0},
     {"LEVEL", 0, 100, K_PCT, 2, 0}, {"PAN", 0, 100, K_PCT, 2, 0}, {"DELAY SEND", 0, 100, K_PCT, 2, 0},
     {"REVERB SEND", 0, 100, K_PCT, 2, 0}, {"MUTE", 0, 1, K_ENUM, 1, OFF_ON}, {"SOLO", 0, 1, K_ENUM, 1, OFF_ON},
     {"FILTER ATTACK", 0, 100, K_PCT, 2, 0}, {"FILTER DECAY", 0, 100, K_PCT, 2, 0},
@@ -164,21 +166,21 @@ static const pdesc_t GPD[NGP] = {
 enum { PG_HOME, PG_EDIT, PG_ENV, PG_LFO, PG_SEQ, PG_ARP, PG_FX, PG_GLO, PG_MIX, PG_SCALE, PG_SAV, NPG };
 static const char *const PG_NAME[NPG] = {"HOME", "EDIT", "ENV", "LFO", "SEQ", "ARP", "FX", "GLO", "MIX", "SCALE", "SAV"};
 static const uint8_t PG_BTN[NPG] = {B_HOME, B_EDIT, B_ENV, B_LFO, B_SEQ, B_ARP, B_FX, B_GLO, 0xFFu, B_SEL, B_SAVE};   /* MIX: a black key */
-static const uint8_t PG_N[NPG] = {2, 2, 2, 2, 3, 3, 3, 4, 1, 2, 2};   /* GLO's fourth page is on black key 4 (BUILD AND CPU) */
+static const uint8_t PG_N[NPG] = {3, 2, 2, 2, 3, 3, 3, 4, 1, 2, 3};   /* GLO's fourth page is on black key 4 (BUILD AND CPU) */
 static const char *const PG_TITLE[NPG][4] = {
-    {"HOME", "SESSION"}, {"SOUND A", "SOUND B", "FILTER"}, {"AMP ENVELOPE", "FILTER"}, {"LFO 1", "LFO 2"}, {"SEQUENCER", "", "PATTERN"},
-    {"ARPEGGIO", "ARP SOURCE", "REVENANT"}, {"TRACK MIX", "DELAY", "SHIMMER REVERB"}, {"KEY AND TIME", "DRIFT", "AGE", "NOW (PEAK) K1 CLEARS"}, {"MUTE AND SOLO"}, {"KEY, SCALE, KEYS", "NOTE ENTRY"}, {"PROJECTS", "NAME"}};
+    {"HOME", "TRACKS", "SESSION"}, {"SOUND A", "SOUND B", "FILTER"}, {"AMP ENVELOPE", "FILTER"}, {"LFO 1", "LFO 2"}, {"SEQUENCER", "", "PATTERN"},
+    {"ARPEGGIO", "ARP SOURCE", "REVENANT"}, {"TRACK MIX", "DELAY", "SHIMMER REVERB"}, {"KEY AND TIME", "DRIFT", "AGE", "NOW (PEAK) K1 CLEARS"}, {"MUTE AND SOLO"}, {"KEY, SCALE, KEYS", "NOTE ENTRY"}, {"PROJECTS", "NAME", "SCENE QR"}};
 /* the pages' short names, for the black keys */
 static const char *const PG_SHORT[NPG][4] = {
     {""}, {"SND A", "SND B"}, {"AMP", "FILT"}, {"LFO1", "LFO2"}, {"SEQ", "", "PATT"}, {"ARP", "SRC", "REV"}, {"MIX", "DELAY", "VERB"},
-    {"KEY", "DRIFT", "AGE", "INFO"}, {""}, {"SCALE", "ENTRY"}, {"LOAD", "NAME"}};
+    {"KEY", "DRIFT", "AGE", "INFO"}, {""}, {"SCALE", "ENTRY"}, {"LOAD", "NAME", "QR"}};
 static const uint8_t PG_REF[NPG][4][4] = {
-    {{G(GP_DARK), G(GP_ACT), G(GP_SPACE), TP_LEVEL}, {G(GP_SLEEP), G(GP_TEMPO), G(GP_SWING), G(GP_DRIFT)}},
+    {{G(GP_DARK), G(GP_ACT), G(GP_SPACE), TP_LEVEL}, {G(GP_DARK), G(GP_ACT), G(GP_SPACE), TP_LEVEL}, {G(GP_SLEEP), G(GP_TEMPO), G(GP_SWING), G(GP_DRIFT)}},   /* HOME: the scene, the tracks, the session */
     {{TP_P0, TP_P1, TP_P2, TP_P3}, {TP_P4, TP_P5, TP_P6, TP_P7}, {TP_CUT, TP_RES, TP_KEYT, TP_FENV}},   /* page 3: the bell only */
     {{TP_ATK, TP_DEC, TP_SUS, TP_REL}, {TP_CUT, TP_RES, TP_FENV, TP_KEYT}},
     {{TP_L1RATE, TP_L1DEP, TP_L1SHP, TP_L1TGT}, {TP_L2RATE, TP_L2DEP, TP_L2SHP, TP_L2TGT}},
     {{TP_RATE, TP_GATE, TP_OCT, TP_ACCENT}, {0}, {0}},   /* SEQ 2 and 3: the mode's (seq_ref) */
-    {{TP_ARPON, TP_ARPRATE, TP_ARPPAT, TP_ARPGATE}, {TP_ARPSRC, TP_ARPON, TP_LEVEL, TP_RVHAUNT},   /* HAUNT (REVENANT's ageing) sits in the duplicate PAN slot */
+    {{TP_ARPON, TP_ARPRATE, TP_ARPPAT, TP_ARPGATE}, {TP_ARPSRC, TP_ARPON, TP_RVLEN, TP_RVHAUNT},   /* the duplicate LEVEL and PAN slots now hold REVENANT's WINDOW and HAUNT */
      {TP_RVAMT, TP_RVLAG, TP_RVWARP, TP_RVLOOSE}},   /* page 3: REVENANT, tracks 1-3 only */
     {{TP_LEVEL, TP_PAN, TP_DSEND, TP_RSEND}, {G(GP_DTIME), G(GP_DFB), G(GP_DTONE), G(GP_DMIX)},
      {G(GP_RSIZE), G(GP_RDAMP), G(GP_RSHIM), G(GP_RMIX)}},
@@ -189,7 +191,7 @@ static const uint8_t PG_REF[NPG][4][4] = {
     {{0}},   /* SAV: drawn by the page itself */
 };
 
-#define STORE_MAGIC 0x414D4241u          /* "AMBA" (projects, filter ADSR, delay sync, revenant) */
+#define STORE_MAGIC 0x414D4242u          /* "AMBB" (projects, filter ADSR, delay sync, revenant window) */
 
 /* SEQ pages 2 and 3: the track's mode's four values */
 static const uint8_t MODE_REF[3][4] = {{TP_DENS, TP_RANGE, TP_STEPS, TP_DEJAVU},
@@ -240,8 +242,12 @@ uint32_t sleep_left_s(void);                 /* seconds to go (0 when off) */
 extern volatile uint8_t prof_pct[5], prof_max[5];   /* [4]: the whole app_render call (R), so C - R is the rest of the audio interrupt */
 extern voice_t vc[NVOICE];
 extern motif_t mo[NTRK];
+extern volatile uint8_t trk_latch[NTRK];           /* each track's latch (the UI writes it): keys stay held, with the arp the chord stays until a new one is played */
+extern volatile int8_t key_req;                    /* a key (0-11) asked for by key_request and not yet applied, else -1 */
+void key_request(uint32_t key, uint32_t now);      /* SEL and the keys: change the root at the next bar (now = 0) or at once (now = 1) */
 extern volatile uint8_t rec_mode;                  /* REC: 0 off, 1 LIVE (seq.c writes played keys into the pattern), 2 STEP (the UI's cursor entry); the UI writes it */
 extern volatile uint8_t rec_dirty;                 /* seq.c wrote the scene in LIVE REC: the UI marks the scene changed and clears it */
+extern volatile uint32_t seq_step_n[NTRK];          /* each track's pattern steps run so far: the UI can tell a step was missed between two frames */
 extern uint8_t seq_pos[NTRK], seq_cur[NTRK];
 extern uint8_t eu_hits_now[NTRK], eu_rot_now[NTRK];   /* EUCLID: the hits and rotation in play (HITS and ROTATE plus DRIFT) */
 
@@ -266,7 +272,8 @@ typedef struct {
     float g, a1, a2, a3, k;              /* the filter at the track's base cutoff (the envelope moves it per voice) */
     float cut_oct, fenv, keyt, res;
     float lvl, lvl0, dlvl, pan, dsend, rsend;   /* lvl0 + dlvl * i: the level ramped over the block (no clicks) */
-    float pitch_mod, cut_mod, lvl_mod, pan_mod, pa_mod, pb_mod;
+    float pitch_mod, cut_mod, lvl_mod, pan_mod;
+    float pm[8];                         /* the LFOs' sum on each of the instrument's eight values */
     float lfo_ph[2], lfo_val[2], lfo_rnd[2], lfo_tgt[2];
     float p[8];
 } tblk_t;

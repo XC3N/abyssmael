@@ -16,11 +16,12 @@
 #include "abyssmael.h"
 
 
-static volatile uint8_t scale_mode = 1, latch;
+static volatile uint8_t scale_mode = 1;
 static volatile uint8_t tag_drawn;   /* the build tag was drawn on GLO page 4 (a host test checks it: do not take the build off that page) */   /* the UI's modes (the render reads neither) */
 
 #include "scene.c"
 #include "ui.c"
+#include "qr.c"
 #include "display.c"
 
 void app_init(void)
@@ -133,6 +134,11 @@ void app_frame(void)
             ui.msg_until = 0;
         ui.redraw = 1;
     }
+    if (seq_head_moved()) {                  /* the pattern's playhead: the frame that follows each step, so it spends the same time on each */
+        if (!ui.redraw)
+            ui.mid_only = 1;
+        ui.redraw = 1;
+    }
     {   /* the bell's METAL page moves: redraw about 14 times a second */
         static uint32_t last_anim;
         if (pic_moves() && now - last_anim >= 100u) {
@@ -189,7 +195,7 @@ int app_expect(const char *what, int *got)
         *got = ui.adv;
     else if (!strcmp(what, "cursor"))
         *got = ui.cursor;
-    else if (!strcmp(what, "hn0") || !strcmp(what, "hn1") || !strcmp(what, "sn0") || !strcmp(what, "sn1"))
+    else if (!strcmp(what, "hn0") || !strcmp(what, "hn1") || !strcmp(what, "sn0") || !strcmp(what, "sn1") || !strcmp(what, "sn2") || !strcmp(what, "sn3"))
         *got = (what[0] == 'h' ? sc.hn : sc.sn)[cur_trk][what[2] - '0'];
     else if (!strcmp(what, "son"))
         *got = sc.son[cur_trk];
@@ -205,6 +211,10 @@ int app_expect(const char *what, int *got)
         *got = sc.tp[cur_trk][TP_EDIR];
     else if (!strcmp(what, "arpsrc"))
         *got = sc.tp[cur_trk][TP_ARPSRC];
+    else if (!strcmp(what, "fatk") || !strcmp(what, "fdec") || !strcmp(what, "fsus") || !strcmp(what, "frel"))   /* the filter ADSR */
+        *got = sc.tp[cur_trk][TP_FATK + (what[1] == 'a' ? 0 : what[1] == 'd' ? 1 : what[1] == 's' ? 2 : 3)];
+    else if (!strcmp(what, "key"))
+        *got = sc.gp[GP_KEY];
     else if (!strcmp(what, "buildtag"))
         *got = tag_drawn;
     else if (!strcmp(what, "stress"))

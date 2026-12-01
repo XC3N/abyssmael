@@ -5,7 +5,18 @@ expect playing 1
 expect scale_mode 1
 expect track 0
 expect page 0
+# the filter envelope starts as the track's instrument's amp envelope (track 0 is the bell: 0 70 0 70)
+expect fatk 0
+expect fdec 70
+expect fsus 0
+expect frel 70
 shot home.png
+wait 2500
+shot home_b.png
+wait 1300
+shot home_c.png
+wait 1700
+shot home_d.png
 wav deep.wav
 wait 20000
 wavstop
@@ -97,22 +108,41 @@ tap SEQ
 wait 40
 tap SEQ
 wait 40
-expect page 42
+# GEN has two pages (no separate motif page); it wraps back
+expect page 40
 tapkey b6
 wait 40
 expect smode 1
+tap SEQ
+wait 40
+tap SEQ
+wait 40
+expect page 42
 shot euclid.png
 expect cursor 0
 tapkey w4
 wait 40
-expect hn0 4
-expect cursor 0
-spin K1 1
+expect hn0 0
+tap ARP
 wait 40
+tapkey b9
+wait 40
+tapkey w4
+wait 40
+expect hn0 4
 expect cursor 1
 tapkey w7
 wait 40
 expect hn1 7
+tap ARP
+wait 40
+tapkey b9
+wait 40
+tap SEQ
+wait 40
+expect page 42
+spin K1 -1
+wait 40
 tapkey b8
 wait 40
 expect hn1 31
@@ -190,11 +220,14 @@ tapkey b1
 wait 40
 tap SEQ
 wait 40
-expect page 42
-# STEP: white keys are the steps
+expect page 41
+# STEP: white keys are the steps; the pattern page is the third
 tapkey b7
 wait 40
 expect smode 2
+tap SEQ
+wait 40
+expect page 42
 expect son 18761
 key w1 down
 wait 400
@@ -218,6 +251,7 @@ expect smode 0
 # FX page 3 through its key
 tap FX
 wait 40
+shot fx_mix.png
 tap FX
 wait 40
 tap FX
@@ -316,6 +350,10 @@ spin K2 3
 wait 40
 shot sav_name.png
 tap SAVE
+wait 100
+expect page 102
+shot sav_qr.png
+tap SAVE
 wait 40
 expect page 100
 expect proj 4
@@ -340,12 +378,14 @@ wait 40
 tap PLAY
 wait 30
 expect playing 0
-# SLEEP TIMER on HOME 2: K1 sets the minutes (OFF, 5, 10 ...)
+# SLEEP TIMER on HOME 3 (the session): K1 sets the minutes (OFF, 5, 10 ...)
 tap HOME
 wait 40
 tap HOME
 wait 40
-expect page 1
+tap HOME
+wait 40
+expect page 2
 expect sleep_min 0
 spin K1 1
 wait 40
@@ -373,36 +413,66 @@ shot info.png
 tap GLO
 wait 40
 expect page 70
-# STEP entry: K1 moves the cursor, a tap writes the key's note there; ADVANCE (SCALE page 2) moves on after a write
+# STEP entry: K1 moves the cursor; notes are written only while REC STEP is on, and it moves on after each write
 tap SEQ
 wait 40
 tapkey b7
 wait 40
 expect smode 2
-spin K1 -1
+tap SEQ
+wait 40
+expect page 42
+spin K1 -9
 wait 40
 expect cursor 0
 spin K1 1
 wait 40
 tapkey w9
 wait 40
-expect sn1 9
-expect adv 0
-tap SEL
-wait 40
-tap SEL
-wait 40
-expect page 91
-spin K1 1
-wait 40
-expect adv 1
-tap SEQ
-wait 40
 expect cursor 1
+tap ARP
+wait 40
+tapkey b9
+wait 40
+tapkey w9
+wait 40
+expect sn1 9
+expect cursor 2
 tapkey w3
 wait 40
-expect sn1 3
-expect cursor 2
+expect sn2 3
+expect cursor 3
+tap FX
+wait 40
+tapkey w5
+wait 40
+expect cursor 3
+tap ARP
+wait 40
+tapkey b9
+wait 40
+# SEQ held: a bar fills, then the sequence is erased
+press SEQ
+wait 1500
+shot seq_erase.png
+wait 1500
+release SEQ
+wait 40
+expect son 0
+tap SEQ
+wait 40
+shot seq_p1.png
+tap SEQ
+wait 40
+shot seq_p2.png
+
+# on the SEL page, a key is the new root, at the next bar; it does not sound
+tap SEL
+wait 40
+expect page 90
+tapkey w0
+wait 5000
+expect key 5
 
 # the delay page: K1 is TIME (ms) when FREE, the note when SYNC; black keys STR DOT TRI SYNC FREE; the scene's tempo is 70
 tap FX
@@ -510,6 +580,11 @@ shot lfo_sine.png
 spin K3 1
 wait 40
 shot lfo_triangle.png
+spin K4 9
+wait 40
+shot lfo_target.png
+spin K4 -9
+wait 40
 spin K3 1
 wait 40
 shot lfo_saw.png

@@ -7,7 +7,6 @@ static struct {
     uint32_t msg_until;
     uint32_t keys, btn;
     uint8_t page, sub[NPG];              /* the page shown, and each button's page */
-    uint8_t latched[NKEYS];
     uint8_t prev_page, mix_mode;         /* the page MIX came from; MIX's black keys: 0 mute, 1 solo */
     uint32_t mix_at;                     /* when the MIX key went down (held long: MIX only while held) */
     uint8_t wk1;                         /* the pattern page's white key down, plus one */
@@ -17,6 +16,9 @@ static struct {
     int8_t hold_step;                    /* SEQ 3, STEP: the white key held (K1 sets its note), -1 none */
     uint8_t hold_turned;
     int32_t knote[NKEYS];                /* the note each key started (so a key's note off finds it) */
+    uint32_t selk;                       /* the keys pressed as a root with SEL held, until they are let go */
+    uint32_t seq_at;                     /* when the SEQ button went down (0: not held) */
+    uint8_t seq_hold, seq_done;          /* the erase progress 0..255 while SEQ is held; done: it has erased this hold */
     uint8_t redraw, mid_only;            /* mid_only: the redraw is an animation frame (no header or footer) */
     uint8_t cpu_max, cpu_avg;            /* BUILD AND CPU page: the highest load seen, and a slow average */
     uint8_t pk[5];                       /* ... and the highest of each stage (S, B, V, F, R): held until K1 is turned */
@@ -121,7 +123,7 @@ static uint32_t page_ref(uint32_t pg, uint32_t sub, uint32_t k)
 static const char *page_title(uint32_t pg, uint32_t sub)
 {
     static const char *const PT[3] = {"GENERATOR MOTIF", "EUCLID HITS", "STEP PATTERN"};
-    if (pg == PG_HOME && sub == 1u && sleep_left_s()) {   /* the timer running: the time left */
+    if (pg == PG_HOME && sub == 2u && sleep_left_s()) {   /* the timer running: the time left */
         static char b[24];
         uint32_t s = sleep_left_s();
         char n[8];
@@ -196,7 +198,18 @@ static void ref_text(uint32_t ref, char *t)
     if (ref == TP_EROT)                      /* ROTATE only counts up to the steps: 15 on 12 steps is 3 */
         v %= sc.tp[cur_trk][TP_ELEN];
     switch (d->kind) {
-    case K_ENUM: text_cat(t, d->names[v]); break;
+    case K_ENUM:
+        if ((ref == TP_L1TGT || ref == TP_L2TGT) && v >= 4u) {   /* the name of the instrument's own value that the LFO moves */
+            const char *nm = INST_P[sc.tp[cur_trk][TP_INST]][v - 4u];
+            uint32_t i;
+            for (i = 0; nm[i] && i < 9u; i++) {
+                char c[2] = {nm[i], 0};
+                text_cat(t, c);
+            }
+        } else {
+            text_cat(t, d->names[v]);
+        }
+        break;
     case K_OCT: int_text((int32_t)v - 3, t); break;
     case K_NOTE: text_cat(t, NOTE_NAME[v % 12u]); break;
     case K_POS1: int_text((int32_t)v + 1, t); break;
@@ -272,8 +285,11 @@ static void ref_turn(uint32_t ref, int32_t e)
 /* how many pages a button has now: EDIT has a third for the bell (its filter) */
 static uint32_t pg_n(uint32_t pg)
 {
+    if (pg == PG_SEQ && !sc.tp[cur_trk][TP_SMODE])   /* GEN's values are on page 2; the pattern page is for EUCL and STEP */
+        return 2u;
     return pg == PG_EDIT ? 3u : PG_N[pg];
 }
+static uint8_t qr_stale;                 /* the SAV page 3 (the scene as a QR) has to be built and drawn */
 static void page_open(uint32_t pg, int sub)
 {
     char t[24];
@@ -285,6 +301,8 @@ static void page_open(uint32_t pg, int sub)
         ui.proj = am_store.cur < NLIST ? am_store.cur : (uint8_t)NFACT;
     ui.page = (uint8_t)pg;
     ui.sub[pg] = (uint8_t)sub;
+    if (pg == PG_SAV && sub == 2)
+        qr_stale = 1;
     t[0] = 0;
     text_cat(t, PG_NAME[pg]);
     if (pg_n(pg) > 1u) {
@@ -299,6 +317,8 @@ static void track_pick(uint32_t t)
     char s[24] = "TRACK ";
     char n[2] = {(char)('1' + t), 0};
     cur_trk = (uint8_t)t;
+    if (!sc.tp[t][TP_SMODE] && ui.sub[PG_SEQ] > 1u)
+        ui.sub[PG_SEQ] = 1u;
     text_cat(s, n);
     app_say_quiet(s, INST_NAME[sc.tp[t][TP_INST]]);
 }
@@ -357,8 +377,7 @@ static uint32_t slot(uint32_t bi, uint32_t *arg, const char **lbl, uint32_t *lit
     if (pg == PG_HOME)
     {
         if (c == 2u) { *lbl = "LIVE"; *lit = rec_mode == 1u; return S_RECL; }
-        if (c == 3u) { *lbl = "STEP"; *lit = rec_mode == 2u; return S_RECS; }
-        return c < 2u ? (*lbl = c ? "LTC" : "PLY", *lit = c ? latch : playing, c ? S_LATCH : S_PLAY) : S_NONE;
+        return c < 2u ? (*lbl = c ? "LTC" : "PLY", *lit = c ? trk_latch[cur_trk] : playing, c ? S_LATCH : S_PLAY) : S_NONE;
     }
     if (pg == PG_MIX) {
         static const char *const ML[5] = {"SEL", "MUTE", "SOLO", "CLRM", "CLRS"};
@@ -409,7 +428,9 @@ static uint32_t slot(uint32_t bi, uint32_t *arg, const char **lbl, uint32_t *lit
         }
         *lbl = "RAND";
         return S_RAND;
-    case PG_ARP: *lbl = ARP_LBL[c]; *lit = c == 0u ? !p[TP_ARPON] : p[TP_ARPON] && p[TP_ARPPAT] == c - 1u; return S_ARP;
+    case PG_ARP:
+        if (c == 4u) { *lbl = "SREC"; *lit = rec_mode == 2u; return S_RECS; }   /* step recording (it was RAND, which stays on K3) */
+        *lbl = ARP_LBL[c]; *lit = c == 0u ? !p[TP_ARPON] : p[TP_ARPON] && p[TP_ARPPAT] == c - 1u; return S_ARP;
     case PG_FX:
         if (sub == 1u) {                     /* the delay: FREE or SYNC, and the feel of the note */
             static const char *const DL[5] = {"STR", "DOT", "TRI", "SYNC", "FREE"};
@@ -524,17 +545,10 @@ static void rec_set(uint32_t m)
         app_say("REC LIVE", playing ? "PLAY KEYS" : "PRESS PLAY");
     }
 }
-static void latch_toggle(void)
+static void latch_toggle(void)          /* this track's latch (seq.c holds and releases the notes) */
 {
-    uint32_t i;
-    latch = !latch;
-    if (!latch)
-        for (i = 0; i < NKEYS; i++)
-            if (ui.latched[i]) {
-                ui.latched[i] = 0;
-                key_event(cur_trk, ui.knote[i], 0, 0);
-            }
-    app_say("LATCH", latch ? "ON" : "OFF");
+    trk_latch[cur_trk] = !trk_latch[cur_trk];
+    app_say("LATCH", trk_latch[cur_trk] ? "ON" : "OFF");
 }
 static void page_browse(int32_t e)       /* the PRESET encoder: the pages of the button you are on (on SAV page 1: the list) */
 {
@@ -570,6 +584,8 @@ static uint32_t seq_count(uint32_t t)
 /* SEQ 3 entering notes: white key wi writes its degree at the cursor, which moves on */
 static void note_enter(uint32_t wi)
 {
+    if (ui.cursor >= seq_count(cur_trk))      /* the pattern got shorter: back to the start */
+        ui.cursor = 0;
     if (sc.tp[cur_trk][TP_SMODE] == 1u) {
         sc.hn[cur_trk][ui.cursor] = (uint8_t)wi;
     } else {
@@ -577,8 +593,9 @@ static void note_enter(uint32_t wi)
         sc.son[cur_trk] |= (uint16_t)(1u << ui.cursor);
     }
     sc_dirty = 1;
-    if (ui.adv || rec_mode)                  /* the setting (always while REC is armed): move on after a write */
+    if ((ui.adv || rec_mode) && seq_count(cur_trk))   /* the setting (always while REC is armed): move on after a write, round the pattern */
         ui.cursor = (uint8_t)((ui.cursor + 1u) % seq_count(cur_trk));
+    ui.redraw = 1;
 }
 
 /* SAV page 2: the letter under the position (e < 0 back, > 0 forward, or 0 with `set`: a space) */
@@ -658,6 +675,8 @@ static void black_key(uint32_t bi, int down)
         if (p[TP_SMODE] != arg) {
             p[TP_SMODE] = (uint8_t)arg;
             seq_pos[cur_trk] = 0;
+            if (!arg && ui.sub[PG_SEQ] > 1u)
+                ui.sub[PG_SEQ] = 1u;
             sc_dirty = 1;
         }
         app_say("SEQ MODE", SEQ_MODE[arg]);
@@ -770,6 +789,26 @@ static void black_key(uint32_t bi, int down)
     ui.redraw = 1;
 }
 
+/* the track's sequence, erased: STEP all steps off, EUCL all hits rests, GEN the motif forgotten */
+static void seq_erase(void)
+{
+    uint32_t m = sc.tp[cur_trk][TP_SMODE], i;
+    if (m == 2u) {
+        sc.son[cur_trk] = 0;
+    } else if (m == 1u) {
+        for (i = 0; i < 16u; i++)
+            sc.hn[cur_trk][i] = REST;
+    } else {
+        for (i = 0; i < 16u; i++)
+            mo[cur_trk].deg[i] = -100;
+        mo[cur_trk].have = 0;
+        mo[cur_trk].pos = 0;
+    }
+    sc_dirty = 1;
+    ui.redraw = 1;
+    app_say("ERASED", SEQ_MODE[m]);
+}
+
 static void input(void)
 {
     static const uint8_t WK[16] = PLAT_WHITE_KEYS, BK[11] = PLAT_BLACK_KEYS;
@@ -785,12 +824,28 @@ static void input(void)
         for (j = 0; j < 11u; j++)
             if (BK[j] == k)
                 bi = j;
+        if (ui.page == PG_SCALE && ui.sub[PG_SCALE] == 0u && (pressed & bit) &&
+            bi != 10u) {   /* the whole keyboard, only MIX keeps its job */   /* on the SEL page: a key is the new root, at the next bar (at once when stopped); it does not sound */
+            uint32_t pc = (5u + k) % 12u;      /* the keys run chromatically from F (note 53) */
+            key_request(pc, 0);
+            ui.selk |= bit;
+            app_say("ROOT", NOTE_NAME[pc]);
+            ui.redraw = 1;
+            continue;
+        }
+        if (ui.selk & bit) {                 /* the release of a root key: nothing sounded */
+            if (released & bit)
+                ui.selk &= ~bit;
+            continue;
+        }
         if (scale_mode && bi < 11u) {        /* the black keys: the screen's submenus */
             black_key(bi, (pressed & bit) != 0u);
             continue;
         }
-        if (scale_mode && wi < 16u && ui.page == PG_SEQ && ui.sub[PG_SEQ] == 2u && sc.tp[cur_trk][TP_SMODE]) {
-            /* the pattern page: a tap writes the key's note at the cursor (K1 moves the cursor); a key held with K1 / K2
+        if (rec_mode == 2u && scale_mode && wi < 16u && sc.tp[cur_trk][TP_SMODE] && (pressed & bit) && ui.page == PG_SEQ)
+            note_enter(wi);                  /* REC STEP: a key press on the SEQ page writes at the cursor and moves on, playing or not (the key sounds as usual) */
+        else if (scale_mode && wi < 16u && ui.page == PG_SEQ && ui.sub[PG_SEQ] == 2u && sc.tp[cur_trk][TP_SMODE] && !(rec_mode == 2u && ui.page == PG_SEQ)) {
+            /* the pattern page: notes are written only while REC STEP is on; a key held with K1 / K2
              * turned sets that step's or hit's note and condition; held for 300 ms and let go, it turns that step on or
              * off (a hit into a rest and back). The key sounds as usual. */
             if (pressed & bit) {
@@ -801,9 +856,7 @@ static void input(void)
                 ui.redraw = 1;
             } else if (ui.wk1 == wi + 1u) {
                 if (!ui.hold_turned) {
-                    if (plat_ms() - ui.wk_at < 300u) {
-                        note_enter(wi);
-                    } else if (ui.hold_step >= 0) {
+                    if (plat_ms() - ui.wk_at >= 300u && ui.hold_step >= 0) {
                         if (sc.tp[cur_trk][TP_SMODE] == 2u)
                             sc.son[cur_trk] ^= (uint16_t)(1u << wi);
                         else
@@ -818,19 +871,34 @@ static void input(void)
         }
         if (pressed & bit) {
             int32_t note = scale_mode ? scale_key_note(wi) + 12 * ((int32_t)ui.oct - 3) : 53 + (int32_t)k + 12 * ((int32_t)ui.oct - 3);
-            if (latch && ui.latched[k]) {    /* latched: a second press lets it go */
-                ui.latched[k] = 0;
-                key_event(cur_trk, ui.knote[k], 0, 0);
-                continue;
-            }
             ui.knote[k] = note;
             key_event(cur_trk, note, 100, 1);
             plat_midi_send(0x09u | 0x90u << 8 | (uint32_t)note << 16 | 100u << 24, TO_USB);
-            if (latch)
-                ui.latched[k] = 1;
-        } else if (!(latch && ui.latched[k])) {
+        } else {
             key_event(cur_trk, ui.knote[k], 0, 0);
             plat_midi_send(0x08u | 0x80u << 8 | (uint32_t)ui.knote[k] << 16, TO_USB);
+        }
+    }
+    {   /* SEQ held: after a short wait a bar fills, and the track's sequence is erased when it is full */
+        uint32_t held, now = plat_ms();
+        if (!(btn & (1u << B_SEQ))) {
+            ui.seq_at = 0;
+            if (ui.seq_hold) { ui.seq_hold = 0; ui.redraw = 1; }
+            ui.seq_done = 0;
+        } else if (!(ui.btn & (1u << B_SEQ))) {
+            ui.seq_at = now;
+        } else if (ui.seq_at && !ui.seq_done) {
+            held = now - ui.seq_at;
+            if (held >= 700u) {
+                uint32_t f = (held - 700u) * 255u / 1000u;
+                ui.seq_hold = (uint8_t)(f > 255u ? 255u : f);
+                if (f >= 255u) {
+                    seq_erase();
+                    ui.seq_done = 1;
+                    ui.seq_hold = 0;
+                }
+                ui.redraw = 1;
+            }
         }
     }
     for (k = 0; k < NB; k++) {
@@ -944,18 +1012,18 @@ static void input(void)
     ui.btn = btn;
     {   /* the lights: the page's button, PLAY, SEL, REC, SAVE; in scale mode the black keys show the track, page,
          * mute and solo, and the white keys glow */
-        uint32_t lb = btn | (PG_BTN[ui.page] < NB ? 1u << PG_BTN[ui.page] : 0u), lk = keys, dk = 0, latched = 0;
+        uint32_t lb = btn | (PG_BTN[ui.page] < NB ? 1u << PG_BTN[ui.page] : 0u), lk = keys, dk = 0;
         lb |= playing ? LED_PLAY_GREEN : 1u << B_PLAY;     /* PLAY: green while playing, red when stopped */
         if (scale_mode)
             lb |= 1u << B_SEL;
-        if (latch || rec_mode)
+        if (trk_latch[cur_trk] || rec_mode)
             lb |= 1u << B_REC;
         if (sc_dirty)
             lb |= 1u << B_SAVE;
         {   /* OCT- / OCT+, as on other keyboards: both dark at the default octave; one octave off, the key of that side
-             * lit; two, it flashes twice; three, three times, a pause, and again. The LEDs' bits are the buttons' the other way round. */
+             * lit; two, it flashes twice; three, three times, a pause, and again. The LED sits on the button's own bit. */
             uint32_t o = ui.oct > 3u ? ui.oct - 3u : 3u - ui.oct, lit = 0;
-            const uint32_t up = 1u << B_OCTDN, dn = 1u << B_OCTUP, side = ui.oct > 3u ? up : dn;
+            const uint32_t up = 1u << B_OCTUP, dn = 1u << B_OCTDN, side = ui.oct > 3u ? up : dn;
             if (o == 0u) {
                 lit = 0;                     /* both dark: the default octave */
             } else if (o == 1u) {
@@ -967,9 +1035,6 @@ static void input(void)
             }
             lb |= lit;
         }
-        for (k = 0; k < NKEYS; k++)
-            latched |= (uint32_t)ui.latched[k] << k;
-        lk |= latched;
         if (rec_dirty) { sc_dirty = 1; rec_dirty = 0; }
         if (scale_mode) {
             uint32_t len = SCALE_LEN[sc.gp[GP_SCALE]];

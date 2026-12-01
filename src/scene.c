@@ -12,8 +12,8 @@ static const uint8_t INST_DEF[NINST][16] = {
     {30, 40, 20, 30, 50, 20, 30, 10, 85, 60, 90, 85, 45, 15, 10, 30},
     {40, 60, 30, 40, 30, 20, 20, 60, 70, 60, 80, 75, 50, 20, 20, 40},
     {50, 40, 50, 20, 30, 40, 50, 50, 0, 70, 0, 70, 80, 10, 0, 50},
-    {40, 60, 70, 30, 0, 20, 50, 10, 0, 70, 0, 60, 75, 10, 10, 50},
-    {40, 40, 30, 60, 20, 0, 50, 20, 75, 60, 90, 80, 70, 10, 0, 0},
+    {60, 60, 70, 30, 0, 20, 50, 10, 0, 70, 0, 60, 75, 10, 10, 50},   /* PLUCK: DAMP 60 is the old 40 (now higher = more loss) */
+    {40, 60, 30, 60, 20, 0, 50, 20, 75, 60, 90, 80, 70, 10, 0, 0},   /* TEXTURE: WIDTH 60 is the old 40 (now higher = wider) */
 };
 
 static void track_inst(scene_t *s, uint32_t t, uint32_t inst)
@@ -90,7 +90,7 @@ static void scene_factory(scene_t *s, uint32_t n)
         p[TP_ACCENT] = 30;
         p[TP_ARPRATE] = 1;
         p[TP_ARPGATE] = 50;
-        p[TP_RVLAG] = 40, p[TP_RVWARP] = 40, p[TP_RVLOOSE] = 50, p[TP_RVHAUNT] = 50;   /* REVENANT is off (AMOUNT 0) until turned up */
+        p[TP_RVLAG] = 40, p[TP_RVWARP] = 40, p[TP_RVLOOSE] = 50, p[TP_RVHAUNT] = 50, p[TP_RVLEN] = 45;   /* REVENANT is off (AMOUNT 0) until turned up */
         p[TP_LEVEL] = GEN[inst][4];
         p[TP_PAN] = (uint8_t)(t & 1u ? 35 + 5 * t : 65 - 5 * t);
         p[TP_DSEND] = GEN[inst][5];

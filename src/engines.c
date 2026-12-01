@@ -84,7 +84,8 @@ void voice_start_h(uint32_t t, int32_t note, int32_t cents, float vel, int32_t g
             hz *= 2.0f;
         len = (uint32_t)(SR / hz);
         v->klen = (uint16_t)len;
-        v->kpos = 0;
+        v->kpos = (uint16_t)len;                       /* the write position: the noise is the last len samples */
+        ks_buf[best][len] = 0;
         pos = (uint32_t)(len * (0.05f + 0.45f * pct(sc.tp[t][TP_P3])));
         for (j = 0; j < len; j++) {
             lp += (am_rnds() - lp) * b;
@@ -188,19 +189,29 @@ static inline __attribute__((always_inline)) float voice_osc(voice_t *v, const t
     }
     case I_PLUCK: {
         int16_t *buf = ks_buf[v - vc];
-        uint32_t len = v->klen, pos = v->kpos, nx = pos + 1u == len ? 0u : pos + 1u;
-        float a = buf[pos] * (1.0f / 12000.0f), c = buf[nx] * (1.0f / 12000.0f), y;
-        float damp = 0.5f - p[0] * 0.45f, fb = 0.985f + p[2] * 0.0148f;
-        y = (a * (1.0f - damp) + c * damp) * fb;
+        /* a delay line read with a fractional delay, so the pitch is exact and follows the drift and the LFO: the loop's
+         * low-pass (DAMP: higher = more loss) delays by about damp samples, taken off the line. Below about 43 Hz the
+         * line would be too long and plays an octave up (KS_LEN). */
+        const uint32_t m = KS_LEN - 1u;
+        uint32_t w = v->kpos, i0;
+        float damp = 0.05f + p[0] * 0.45f, fb = 0.985f + p[2] * 0.0148f;
+        float d = 1.0f / inc - damp, fr, s, y;
+        while (d > (float)(KS_LEN - 2u))
+            d *= 0.5f;
+        if (d < 2.0f)
+            d = 2.0f;
+        i0 = (uint32_t)d;
+        fr = d - (float)i0;
+        s = ((float)buf[(w - i0) & m] * (1.0f - fr) + (float)buf[(w - i0 - 1u) & m] * fr) * (1.0f / 12000.0f);
+        y = (s * (1.0f - damp) + v->x1 * damp) * fb;
+        v->x1 = s;
         if (p[4] > 0.0f)                                /* the bow: noise fed into the string */
             y += am_rnds() * p[4] * 0.02f;
-        buf[pos] = (int16_t)fm_clampf(y * 12000.0f, -32000.0f, 32000.0f);
-        v->kpos = (uint16_t)nx;
-        o = a;
-        if (p[5] > 0.0f) {                             /* the octave: a second tap half the string away */
-            uint32_t h = pos + len / 2u;
-            o += p[5] * buf[h >= len ? h - len : h] * (1.0f / 12000.0f);
-        }
+        buf[w] = (int16_t)fm_clampf(y * 12000.0f, -32000.0f, 32000.0f);
+        v->kpos = (uint16_t)((w + 1u) & m);
+        o = s;
+        if (p[5] > 0.0f)                               /* the octave: a second tap half the string away */
+            o += p[5] * (float)buf[(w - (uint32_t)(d * 0.5f)) & m] * (1.0f / 12000.0f);
         o *= 1.4f;
         break;
     }
@@ -216,11 +227,11 @@ static inline __attribute__((always_inline)) float voice_osc(voice_t *v, const t
         hz = 80.0f * fm_exp2f(p[0] * 7.0f + p[6] * 2.0f * v->ph[2]);
         hz += (inc * SR - hz) * p[5];
         f = fm_clampf(6.2831853f * hz / SR, 0.0005f, 1.2f);
-        q = 0.05f + (1.0f - p[1]) * 0.9f;
+        q = 0.05f + p[1] * 0.9f;                        /* WIDTH: higher = wider */
         v->x1 += f * v->x2;                              /* a Chamberlin band-pass */
         bp = v->x2;
         v->x2 += f * (n - v->x1 - q * v->x2);
-        o = bp * (0.8f + 1.6f * (1.0f - p[1])) * (1.0f - p[3] + p[3] * v->x3 * 1.6f) + n * p[7] * 0.15f;
+        o = bp * (0.8f + 1.6f * p[1]) * (1.0f - p[3] + p[3] * v->x3 * 1.6f) + n * p[7] * 0.15f;
         if (am_rndf() < p[4] * p[4] * 0.0015f)
             o += am_rnds() * 1.5f;
         break;
@@ -263,7 +274,9 @@ static void track_block(uint32_t t, uint32_t n)
     b->fdec_k = fm_expf(-6.9f * (float)n / (time_s(p[TP_FDEC]) * SR));
     b->fsus = pct(p[TP_FSUS]);
     b->frel_k = fm_expf(-6.9f * (float)n / (time_s(p[TP_FREL]) * SR));
-    b->pitch_mod = b->cut_mod = b->lvl_mod = b->pan_mod = b->pa_mod = b->pb_mod = 0.0f;
+    b->pitch_mod = b->cut_mod = b->lvl_mod = b->pan_mod = 0.0f;
+    for (j = 0; j < 8u; j++)
+        b->pm[j] = 0.0f;
     for (j = 0; j < 2u; j++) {
         float rate = 0.01f * fm_exp2f(pct(p[TP_L1RATE + 4 * j]) * 10.0f);   /* 0.01 .. 10 Hz */
         float d = pct(p[TP_L1DEP + 4 * j]);
@@ -274,14 +287,13 @@ static void track_block(uint32_t t, uint32_t n)
         case 1: b->cut_mod += lf * 3.0f; break;        /* +-3 octaves */
         case 2: b->lvl_mod += lf * 0.5f; break;
         case 3: b->pan_mod += lf * 0.8f; break;
-        case 4: b->pa_mod += lf * 0.5f; break;
-        default: b->pb_mod += lf * 0.5f; break;
+        default: b->pm[(p[TP_L1TGT + 4 * j] - 4u) & 7u] += lf * 0.5f; break;   /* one of the instrument's eight values */
         }
     }
     for (i = 0; i < 8u; i++)
         b->p[i] = pct(p[TP_P0 + i]);
-    b->p[0] = fm_clampf(b->p[0] + b->pa_mod, 0.0f, 1.0f);
-    b->p[4] = fm_clampf(b->p[4] + b->pb_mod, 0.0f, 1.0f);
+    for (i = 0; i < 8u; i++)
+        b->p[i] = fm_clampf(b->p[i] + b->pm[i], 0.0f, 1.0f);
     cut = 4.9f + pct(p[TP_CUT]) * 9.3f - dark * 3.5f + b->cut_mod;   /* log2 Hz: 30 Hz .. 19 kHz */
     b->cut_oct = cut;
     b->fenv = pct(p[TP_FENV]) * 7.0f;
@@ -427,9 +439,11 @@ void engines_block(uint32_t n)
             v->x1 = fm_expf(-6.9f / ((0.05f + 3.0f * (1.0f - b->p[2])) * SR));
             v->x2 = 1.0f;
         }
-        v->x3 += (0.05f + 0.15f * b->p[3]) * (float)n / SR;   /* the breath and chorus LFO */
-        if (v->x3 >= 1.0f)
-            v->x3 -= 1.0f;
+        if (v->inst == I_DRONE || v->inst == I_PAD) {   /* the breath (a fixed 0.11 Hz) and the chorus LFO (CHORUS: 0.05..0.2 Hz); */
+            v->x3 += (v->inst == I_DRONE ? 0.11f : 0.05f + 0.15f * b->p[3]) * (float)n / SR;   /* the texture's x3 is its gust */
+            if (v->x3 >= 1.0f)
+                v->x3 -= 1.0f;
+        }
         v->x2 += (v->inst == I_PAD) ? 5.0f * (float)n / SR : 0.0f;
         if (v->inst == I_PAD && v->x2 >= 1.0f)
             v->x2 -= 1.0f;
