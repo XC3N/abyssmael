@@ -38,12 +38,14 @@ static float rv_mod, ps_hp, rv_dc[4];
 #define WOW_LEN 2048u                    /* the master's wow and flutter */
 static int16_t wow_l[WOW_LEN] PLAT_POOL, wow_r[WOW_LEN] PLAT_POOL;
 static uint32_t wow_w, wow_run;
-static float wow_ph, flut_ph, wow_rnd, age_lpl, age_lpr, hiss_lvl, crk, crk_k, crk_pan;
+static float wow_ph, flut_ph, wow_rnd, age_lpl, age_lpr, hiss_lvl, crk, crk_pan, crk_s1, crk_s2, crk_a1, crk_a2;
 static float gain_now;
 /* the AGE layer's own state: dust density and its countdown, the right channel's hiss, rumble, the record's turn,
  * tape dropouts */
 static float dust_dens = 1.0f, crk_cnt = 1000.0f, rumble_b, rev_ph, thump, drop_g = 1.0f, drop_t = 1.0f;
 static uint32_t drop_blk;
+static float scr_ph = 0.37f, scr_amp;   /* a scratch: a pop that comes round once a turn, where it sits and how loud */
+static int32_t scr_at = -1;             /* its sample in this block, or -1 */
 static int32_t rd_q[4], rd_stepq[4], wow_dq = 8 << 16, wow_stepq;   /* delays in samples, Q16 */
 /* the hiss is read from two tables of pink noise (made a slice at a time after power-on); each channel sums one read
  * from each table, the tables have different lengths and the four readers start apart, so nothing repeats as a pair */
@@ -198,9 +200,25 @@ static PLAT_RAM_CODE void fx_audio(int32_t *lr, uint32_t n, uint32_t master_q12)
         crk_gap = SR / (53.0f * crack * crack * dust_dens + 0.01f);   /* the mean gap between clicks, in samples */
         if (crk_cnt > 3.0f * crk_gap)
             crk_cnt = am_rndf() * crk_gap;
+        scr_at = -1;
+        if (!crk_on)
+            crk = crk_s1 = crk_s2 = 0.0f;
+        if (scr_amp > 0.0f && crack > 0.3f) {      /* does the turn pass the scratch in this block? */
+            float inc = 0.5556f / SR * (float)n, d = scr_ph - rev_ph;
+            if (d < 0.0f)
+                d += 1.0f;
+            if (d < inc)
+                scr_at = (int32_t)(d / inc * (float)n);
+        }
         rev_ph += 0.5556f / SR * (float)n;
         if (rev_ph >= 1.0f) {
             rev_ph -= 1.0f;
+            if (crk_on && crack > 0.3f && scr_amp == 0.0f && am_rndf() < 0.3f) {   /* a scratch appears for a while */
+                scr_amp = 0.12f + 0.2f * am_rndf();
+                scr_ph = am_rndf();
+            } else if (scr_amp > 0.0f && am_rndf() < 0.04f) {
+                scr_amp = 0.0f;
+            }
             if (crk_on)
                 thump = (0.5f + 0.5f * am_rndf()) * 0.15f * crack * crack;
         }
@@ -373,17 +391,31 @@ static PLAT_RAM_CODE void fx_audio(int32_t *lr, uint32_t n, uint32_t master_q12)
                 if (++nd >= NZ_B)
                     nd = 0u;
             }
-            /* crackle: dust. The gaps between clicks bunch up (a squared random gap), the density wanders, the
-             * clicks are mostly small with the odd pop, and each is a short one-sided decay */
+            /* crackle: dust, as a stylus meets it. The gaps between clicks bunch up (a squared random gap), the
+             * density wanders, most clicks are tiny with the odd pop. Each hit rings a small resonance (a few
+             * kHz, gone in a fraction of a millisecond), and lands nearly in the middle with a little spread, as a
+             * groove's dust does. A scratch pops once a turn. */
             if (crk_on) {
+                float ex = 0.0f, rr;
                 crk_cnt -= 1.0f;
                 if (crk_cnt <= 0.0f) {
                     float u = am_rndf(), sz = am_rndf();
                     crk_cnt = crk_gap * 3.0f * u * u + 1.0f;
-                    crk = am_rnds() * (0.03f + 0.55f * sz * sz * sz * sz);
-                    crk_k = 0.25f + 0.55f * am_rndf();
-                    crk_pan = am_rndf();
+                    ex = am_rnds() * (0.01f + 0.42f * sz * sz * sz * sz * sz);
+                    rr = 0.88f + 0.08f * am_rndf();            /* the ring: its decay and its pitch */
+                    crk_a1 = 2.0f * rr * fm_sin_turns(0.1f + 0.1f * am_rndf());
+                    crk_a2 = -rr * rr;
+                    crk_pan = 0.5f + (am_rndf() - 0.5f) * 0.35f;
                 }
+                if ((int32_t)i == scr_at) {
+                    ex = scr_amp;
+                    crk_a1 = 1.45f;
+                    crk_a2 = -0.85f;
+                    crk_pan = 0.5f;
+                }
+                crk = ex + crk_a1 * crk_s1 + crk_a2 * crk_s2;
+                crk_s2 = crk_s1;
+                crk_s1 = crk;
                 /* rumble (a very low noise) and the thump of the record's turn, both with CRACKLE */
                 rumble_b += (pink - rumble_b) * 0.003f;
                 low = rumble_b * rumble_g;
@@ -393,7 +425,6 @@ static PLAT_RAM_CODE void fx_audio(int32_t *lr, uint32_t n, uint32_t master_q12)
             thump *= 0.999f;
             l += hs + crk * crk_pan + low;
             r += hsr + crk * (1.0f - crk_pan) + low;
-            crk *= crk_k;
             /* the worn top and a little drive */
             age_lpl += (l - age_lpl) * age_a;
             age_lpr += (r - age_lpr) * age_a;
@@ -431,6 +462,8 @@ static PLAT_RAM_CODE void fx_audio(int32_t *lr, uint32_t n, uint32_t master_q12)
     rumble_b = no_denorm(rumble_b);
     thump = no_denorm(thump);
     crk = no_denorm(crk);
+    crk_s1 = no_denorm(crk_s1);
+    crk_s2 = no_denorm(crk_s2);
 }
 
 void fx_block(int32_t *lr, uint32_t n, uint32_t master_q12) { PLAT_FAR(fx_audio)(lr, n, master_q12); }
