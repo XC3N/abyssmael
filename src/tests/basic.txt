@@ -624,3 +624,13 @@ spin K3 25
 spin K4 -5
 wait 40
 shot env_filter_typical.png
+# a saved project survives a reboot (the store is read back at boot)
+tap SAVE
+wait 40
+tapkey b7
+wait 300
+expect saved 1
+reboot
+wait 800
+expect saved 1
+expect store_writes >0

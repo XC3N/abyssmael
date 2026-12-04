@@ -2,6 +2,8 @@
 /* SCENE: the four scenes: the factory ones, saving and loading them, and the check of a loaded one. Part of app.c's
  * unity build (the UI side). */
 static store_t am_store;
+static int st_load_rc, st_size_rc, st_save_rc = -1, st_back_rc;   /* what the flash said: the load at boot, the last save and its read-back */
+static uint8_t st_load_bad, st_saves;
 _Static_assert(sizeof(store_t) <= PLAT_STORE_MAX, "the scenes must fit one store object");
 static uint8_t sc_dirty;
 
@@ -163,6 +165,7 @@ static void scene_use(uint32_t n)
         scene_factory(&s, NFACT);
     if (!scene_ok(&s))
         scene_factory(&s, n < NFACT ? n : NFACT);
+    s.gp[GP_SLEEP] = 0;                      /* a project never carries the sleep timer */
     sc = s;
     am_store.cur = (uint8_t)n;
     palette_set(sc.gp[GP_THEME]);

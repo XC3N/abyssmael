@@ -457,12 +457,22 @@ static const char NAME_CH[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 static void store_write(const char *ok)
 {
     char t[12];
-    if (plat_store_save(OBJ_SETTINGS, &am_store, sizeof am_store) == 0) {
+    static store_t chk;
+    st_save_rc = plat_store_save(OBJ_SETTINGS, &am_store, sizeof am_store);
+    if (st_save_rc == 0) {             /* read it back: a save that does not read back is a failed one */
+        st_back_rc = plat_store_load(OBJ_SETTINGS, &chk, sizeof chk);
+        if (st_back_rc != (int)sizeof chk || memcmp(&chk, &am_store, sizeof chk))
+            st_save_rc = 100;
+    }
+    st_saves++;
+    if (st_save_rc == 0) {
         sc_dirty = am_store.cur < NFACT ? sc_dirty : 0;
         proj_name(am_store.cur, t);
         app_say(ok, t);
     } else {
-        app_say("SAVE", "FAILED");
+        char r[8];
+        int_text(st_save_rc, r);
+        app_say("SAVE FAILED", r);
     }
 }
 /* SAVE: into the slot the list is on, else the slot playing, else the first free one; a factory project is never overwritten */
@@ -488,6 +498,7 @@ static void proj_save(void)
             am_store.name[n - NFACT][i] = *src ? *src++ : ' ';
     }
     am_store.slot[n - NFACT] = sc;
+    am_store.slot[n - NFACT].gp[GP_SLEEP] = 0;   /* the sleep timer is not part of a project */
     am_store.saved |= (uint8_t)(1u << (n - NFACT));
     am_store.cur = (uint8_t)n;
     ui.proj = (uint8_t)n;
