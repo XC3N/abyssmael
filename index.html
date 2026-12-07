@@ -84,6 +84,9 @@ a { color: var(--accent); }
 .encname { font-size: .7rem; font-weight: 700; letter-spacing: .03em; color: #c9cad0; }
 .knob { --a: 0deg; width: 46px; height: 46px; border-radius: 50%; background: radial-gradient(circle at 50% 40%, #4a4d55, #26282d); box-shadow: 0 2px 4px #000a, inset 0 0 0 2px #33363c; position: relative; cursor: ns-resize; touch-action: none; transform: rotate(var(--a)); }
 .knob::after { content: ""; position: absolute; left: 50%; top: 5px; width: 3px; height: 13px; margin-left: -1.5px; border-radius: 2px; background: #9fd0ff; }
+.master { width: 100%; }
+.mval { font: 700 .95rem/1 ui-monospace, Menlo, Consolas, monospace; color: #9fd0ff; min-height: 46px; display: flex; align-items: center; }
+.mslider { width: 100%; max-width: 90px; accent-color: #9fd0ff; touch-action: pan-y; }
 .knob:focus-visible { outline: 2px solid #9fd0ff; outline-offset: 3px; }
 .encrow { display: flex; gap: 4px; }
 .kstep { min-width: 26px; height: 24px; padding: 0; border-radius: 6px; border: 1px solid #3a3d44; background: #222428; color: #e8e8ea; font-size: .9rem; line-height: 1; }

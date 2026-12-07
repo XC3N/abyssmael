@@ -151,12 +151,14 @@ export class Simulator {
       this.canvas);
   }
 
-  // the master volume: a knob of the same kind (the page's, not the firmware's), 0..20 steps
+  // the master volume: a plain 0..100 slider with its value (the page's own, not a firmware encoder)
   masterKnob() {
-    this.masterStep = 10;
-    const set = () => { this.vol.gain.value = (this.masterStep / 20) ** 2 * 0.5; };
-    set();
-    return this.encoder("MASTER", -1, (d) => { this.masterStep = Math.max(0, Math.min(20, this.masterStep + d)); set(); });
+    const set = (v) => { this.vol.gain.value = (v / 100) ** 2 * 0.5; out.textContent = String(v); };
+    const out = h("output", { class: "mval" }, "50");
+    const r = h("input", { type: "range", min: 0, max: 100, step: 1, value: 50, class: "mslider", "aria-label": "Master volume, 0 to 100" });
+    r.oninput = () => set(+r.value);
+    set(50);
+    return h("div", { class: "enc master" }, out, r, h("span", { class: "encname" }, "MASTER"));
   }
 
   encoder(name, role, local) {
